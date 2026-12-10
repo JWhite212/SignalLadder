@@ -174,7 +174,7 @@ Asked for in #60, for people who update with Homebrew. It is a tap of the projec
 - **Checked on 2026-10-18**, on macOS 27.2 with Homebrew 7.0.9, from a local tap: `brew style` and `brew audit --cask --strict --online` passed, and `brew install --cask --appdir=<folder>` installed 1.0.0, which `spctl` accepted as `Notarized Developer ID`, and `brew uninstall --cask` removed it. The test copy left out `uninstall quit:`, so that its uninstall would not quit the copy of the app that was running. `--zap`, and an upgrade from one version to the next, have not been tried.
 - **Published on 2026-10-18** as the public repository [`JWhite212/homebrew-signalladder`](https://github.com/JWhite212/homebrew-signalladder), with the cask at `Casks/signalladder.rb` and a README of the install, update and uninstall commands. From the real tap, the same day: `brew audit --cask --strict --online` and `brew style` passed, `brew install --cask` installed 1.0.0, which `spctl` accepted as `Notarized Developer ID`, and `brew uninstall --cask` quit the running app before it removed the copy, which was the first try of `uninstall quit:`. The README and [Updating](../getting-started.md#updating) give the commands.
 - **Set to 1.1.0 on 2026-11-26**, here and in the tap, after the release was published. From the real tap, with Homebrew 7.0.16 on macOS 27.3: `brew style` passed, `brew audit --cask --strict --online` passed, `brew livecheck` gave 1.1.0 for both the cask and the latest release, and `brew fetch --cask` downloaded the DMG and accepted its checksum. It was not installed, and an upgrade from 1.0.0 has still not been tried.
-- **Set to 1.3.0 on 2026-12-10**, here, after the release was published, and in the tap by [its pull request 3](https://github.com/JWhite212/homebrew-signalladder/pull/3). With Homebrew 7.0.18 on macOS 27.3, `brew style` passed on the file. `brew audit`, `brew livecheck` and `brew fetch` read the tap as it is merged, so they have not been run for 1.3.0, and neither an install nor an upgrade from 1.1.0 has been tried.
+- **Set to 1.3.0 on 2026-12-10**, here and in the tap, after the release was published. From the real tap, with Homebrew 7.0.18 on macOS 27.3: `brew style` passed, `brew audit --cask --strict --online` passed, `brew livecheck` gave 1.3.0 for both the cask and the latest release, and `brew fetch --cask` downloaded the DMG and accepted its checksum. It was not installed, and an upgrade from 1.1.0 has not been tried.
 
 ## When the script stops
 
@@ -264,7 +264,7 @@ On 2026-12-10 `Scripts/release.sh` was run on `3b7907b`, the commit that names 1
 - The go/no-go bar was not met, and the maintainer published knowing it. Of the 25 checks listed for 1.3, four had been ticked, each before this DMG was built: **Show Sounds Folder**, the escalation panel's new look, an update over 1.1.0 and a clean user account. This DMG was not opened on a clean account before it was published. The release notes say what was tried and what was not.
 - The changelog in the tagged commit dates 1.3.0 as 2026-11-26, the day its entry was written. The date was corrected on `main` afterwards, and the tag keeps the earlier one.
 - The release was published at 20:47 UTC, which made the tag `v1.3.0` at `3b7907b`. No tag was pushed first, so it is not an annotated one.
-- The cask was then set to 1.3.0 here, and in the tap by its pull request 3: see [The Homebrew tap](#the-homebrew-tap).
+- The cask was then set to 1.3.0, here and in the tap: see [The Homebrew tap](#the-homebrew-tap).
 
 ## What has not been tried
 
