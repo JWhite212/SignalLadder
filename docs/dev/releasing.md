@@ -2,9 +2,9 @@
 
 How a commit becomes a download: built, signed, notarised by Apple and stapled, on the maintainer's Mac. This page is for the maintainer. Nobody else needs it to build or contribute.
 
-**Where this stands (2026-11-26).** `Scripts/release.sh` has made two releases. On 2026-11-26 it built, signed, notarised and stapled 1.1.0 from `66f9327`: see [The 1.1.0 release](#the-110-release). On 2026-10-14 it built, signed, notarised and stapled 1.0.0 from `main` at `a6de31b` with Xcode 27.1, and Apple accepted the app and the DMG: see [The 1.0.0 release](#the-100-release). Before that, on 2026-09-30, it ran for real as a rehearsal, first with the Xcode 27 beta and then with a released Xcode, and nothing was tagged, published or installed: see [The first real run](#the-first-real-run). It has also had dry runs (`--skip-notarize`), which stop short of Apple's notary service: the first is described under [What the dry run showed](#what-the-dry-run-showed), and another was made on 2026-10-05 in a clean scratch clone, where it finished with exit 0. A rejected submission has not been tried.
+**Where this stands (2026-12-10).** `Scripts/release.sh` has made three releases. On 2026-12-10 it built, signed, notarised and stapled 1.3.0 from `3b7907b`: see [The 1.3.0 release](#the-130-release). On 2026-11-26 it built, signed, notarised and stapled 1.1.0 from `66f9327`: see [The 1.1.0 release](#the-110-release). On 2026-10-14 it built, signed, notarised and stapled 1.0.0 from `main` at `a6de31b` with Xcode 27.1, and Apple accepted the app and the DMG: see [The 1.0.0 release](#the-100-release). Before that, on 2026-09-30, it ran for real as a rehearsal, first with the Xcode 27 beta and then with a released Xcode, and nothing was tagged, published or installed: see [The first real run](#the-first-real-run). It has also had dry runs (`--skip-notarize`), which stop short of Apple's notary service: the first is described under [What the dry run showed](#what-the-dry-run-showed), and another was made on 2026-10-05 in a clean scratch clone, where it finished with exit 0. A rejected submission has not been tried.
 
-1.0.0 is tagged `v1.0.0` and 1.1.0 is tagged `v1.1.0`, each released with a signed and notarised DMG, whose release notes give its checksum and the Xcode that built it. `v0.1.0`, the tag before it, was source only.
+1.0.0 is tagged `v1.0.0`, 1.1.0 is tagged `v1.1.0` and 1.3.0 is tagged `v1.3.0`, each released with a signed and notarised DMG, whose release notes give its checksum and the Xcode that built it. `v0.1.0`, the tag before it, was source only.
 
 - [The short version](#the-short-version)
 - [What the script does](#what-the-script-does)
@@ -18,6 +18,7 @@ How a commit becomes a download: built, signed, notarised by Apple and stapled, 
 - [A later dry run](#a-later-dry-run)
 - [The 1.0.0 release](#the-100-release)
 - [The 1.1.0 release](#the-110-release)
+- [The 1.3.0 release](#the-130-release)
 - [What has not been tried](#what-has-not-been-tried)
 
 ## The short version
@@ -173,6 +174,7 @@ Asked for in #60, for people who update with Homebrew. It is a tap of the projec
 - **Checked on 2026-10-18**, on macOS 27.2 with Homebrew 7.0.9, from a local tap: `brew style` and `brew audit --cask --strict --online` passed, and `brew install --cask --appdir=<folder>` installed 1.0.0, which `spctl` accepted as `Notarized Developer ID`, and `brew uninstall --cask` removed it. The test copy left out `uninstall quit:`, so that its uninstall would not quit the copy of the app that was running. `--zap`, and an upgrade from one version to the next, have not been tried.
 - **Published on 2026-10-18** as the public repository [`JWhite212/homebrew-signalladder`](https://github.com/JWhite212/homebrew-signalladder), with the cask at `Casks/signalladder.rb` and a README of the install, update and uninstall commands. From the real tap, the same day: `brew audit --cask --strict --online` and `brew style` passed, `brew install --cask` installed 1.0.0, which `spctl` accepted as `Notarized Developer ID`, and `brew uninstall --cask` quit the running app before it removed the copy, which was the first try of `uninstall quit:`. The README and [Updating](../getting-started.md#updating) give the commands.
 - **Set to 1.1.0 on 2026-11-26**, here and in the tap, after the release was published. From the real tap, with Homebrew 7.0.16 on macOS 27.3: `brew style` passed, `brew audit --cask --strict --online` passed, `brew livecheck` gave 1.1.0 for both the cask and the latest release, and `brew fetch --cask` downloaded the DMG and accepted its checksum. It was not installed, and an upgrade from 1.0.0 has still not been tried.
+- **Set to 1.3.0 on 2026-12-10**, here, after the release was published, and in the tap by [its pull request 3](https://github.com/JWhite212/homebrew-signalladder/pull/3). With Homebrew 7.0.18 on macOS 27.3, `brew style` passed on the file. `brew audit`, `brew livecheck` and `brew fetch` read the tap as it is merged, so they have not been run for 1.3.0, and neither an install nor an upgrade from 1.1.0 has been tried.
 
 ## When the script stops
 
@@ -248,6 +250,21 @@ On 2026-11-26 `Scripts/release.sh` was run on `66f9327`, the commit that set the
 - The release notes say the maintainer tried it on a clean user account on macOS 27.3: the DMG opened, the app was dragged to Applications and opened, and Gatekeeper accepted it as notarised.
 - The maintainer published the release at 14:28 UTC, which made the tag `v1.1.0` at `66f9327`. No tag was pushed first this time, so the tag is not an annotated one, as `v1.0.0` is.
 - The cask was then set to 1.1.0, here and in the tap: see [The Homebrew tap](#the-homebrew-tap).
+
+## The 1.3.0 release
+
+On 2026-12-10 `Scripts/release.sh` was run on `3b7907b`, the commit that names 1.3.0 as the latest release, from a clean tree, on macOS 27.3 (26C5056a) with Xcode 27.1 (27A9275) and Apple Swift 6.4. The script did not warn about a beta. `main` had moved on by then and held the sound editor, which is for 1.4, so the commit was checked out by itself, in a folder of its own, and the script warned that it was not on the `main` branch, as it does.
+
+- The tests passed on that commit first, without the ones that speak aloud: 2,906 of them, and the 555 checks of the harness's guards. The same tree had passed both jobs of the CI as the head of #267. On `3b7907b` itself the macOS 26 job was cancelled, because GitHub had no runner for it, and the macOS 15 job passed.
+- Apple accepted the app, and then the DMG.
+- The app is 7.86 MB and the DMG 3.13 MB (3,125,639 bytes), with the SHA-256 `5c6b4a0b1faf26831ae68e0c39e81c647a9408097663964a996ae86de8e6e091`.
+- The release had been drafted on GitHub on 2026-11-26 with `main` as its target, and by the day `main` was no longer the release's commit, as with 1.1.0. The target was changed to `3b7907b` before anything else. Changing a draft's target through the API by itself put a placeholder in place of the tag's name, so the tag's name has to be sent with it.
+- A second draft with the same tag had been made on the day, with the branch `release/1.3` as its target, which is six commits short of the release's commit. It was deleted before anything was published, so that one draft held the tag.
+- The DMG and its `.sha256` were attached to the draft and downloaded again from it, and the download matched the checksum. After the release was published the public download was fetched and matched too, and `spctl` accepted it as `Notarized Developer ID`.
+- The go/no-go bar was not met, and the maintainer published knowing it. Of the 25 checks listed for 1.3, four had been ticked, each before this DMG was built: **Show Sounds Folder**, the escalation panel's new look, an update over 1.1.0 and a clean user account. This DMG was not opened on a clean account before it was published. The release notes say what was tried and what was not.
+- The changelog in the tagged commit dates 1.3.0 as 2026-11-26, the day its entry was written. The date was corrected on `main` afterwards, and the tag keeps the earlier one.
+- The release was published at 20:47 UTC, which made the tag `v1.3.0` at `3b7907b`. No tag was pushed first, so it is not an annotated one.
+- The cask was then set to 1.3.0 here, and in the tap by its pull request 3: see [The Homebrew tap](#the-homebrew-tap).
 
 ## What has not been tried
 

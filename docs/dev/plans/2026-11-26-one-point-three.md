@@ -55,6 +55,8 @@ Nothing else of 1.3 has been seen in the app: not the capsule, the panel or the 
 
 For the owner, on the build that would be released. A box is ticked only for a check someone did. No test presses a file chooser, hears a sound or locks a screen.
 
+1.3.0 was published on 2026-12-10 with four of these ticked, the three below and the escalation panel's new look from the M7 plan, which the owner ticked on 2026-12-01. The rest were not done before the release, and [its notes](https://github.com/JWhite212/SignalLadder/releases/tag/v1.3.0) say so.
+
 **Add Sound**
 
 - [ ] **Add Sound…** with a file chosen: one each of AIFF, WAV, CAF, MP3 and M4A is added, chosen for the alert, and plays with **Test Sound**.
@@ -63,7 +65,7 @@ For the owner, on the build that would be released. A box is ticked only for a c
 - [ ] A file named for a macOS sound is refused.
 - [ ] A second file of a name you have asks before replacing, **Cancel** changes nothing, and after **Replace** a rule that names it plays the new one at its next alert.
 - [ ] A file kept in iCloud and not on the Mac: the button says **Adding…**, and a test banner sent meanwhile still sets its rule off.
-- [ ] **Show Sounds Folder** opens the folder, and makes it on a Mac that has none.
+- [x] **Show Sounds Folder** opens the folder, and makes it on a Mac that has none. Ticked by the owner on 2026-11-27.
 
 **Conditions**
 
@@ -79,8 +81,8 @@ For the owner, on the build that would be released. A box is ticked only for a c
 
 **The release**
 
-- [ ] The 1.1.0 download replaced by the 1.3.0 one, by the steps in [Updating](../../getting-started.md#updating): Accessibility is still granted with no new prompt, the rules and the sounds are as they were, and the Setup Guide does not open.
-- [ ] The DMG on a clean account, by step 5 of [Each release](../releasing.md#each-release).
+- [x] The 1.1.0 download replaced by the 1.3.0 one, by the steps in [Updating](../../getting-started.md#updating): Accessibility is still granted with no new prompt, the rules and the sounds are as they were, and the Setup Guide does not open. Ticked by the owner on 2026-12-01, which was before the released DMG was built on 2026-12-10, so it was not that file.
+- [x] The DMG on a clean account, by step 5 of [Each release](../releasing.md#each-release). Ticked by the owner on 2026-11-27, which was before the released DMG was built, so it was not that file. The released DMG has not been opened on a clean account.
 
 ## Not in 1.3
 

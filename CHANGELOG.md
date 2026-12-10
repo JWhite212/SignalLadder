@@ -12,7 +12,7 @@ These are for 1.4, which follows 1.3.0.
 
 ## [Unreleased]
 
-## [1.3.0] - 2026-11-26
+## [1.3.0] - 2026-12-10
 
 The third release with a download, and the first since 1.1.0: no 1.2 was published, and what was built as 1.2 is here. It is drawn in a new design, with a popover on a click of the icon and the ladder in its tiers' colours. It adds **Add Sound…** in the rule editor and three conditions a rule can have, on the time of day, the screen lock and how often an app is sending. A rules file that uses one of those is written as version 6, which 1.1.0 and earlier do not read. SignalLadder still makes no network connection of its own.
 
