@@ -232,7 +232,7 @@ For the owner, on the build that would be released, since no test hears a sound:
 
 ## Not in this plan
 
-- **Phase 2:** a pulse designer that makes a sound from pitch, pulse length, gap and count; a tone with a spoken word; inserting or layering a second sound; versions of one sound for the later tiers of a ladder.
+- **Phase 2**, planned in [M9](2026-12-10-m9-sound-editor-phase-2.md), which refuses the layering: a pulse designer that makes a sound from pitch, pulse length, gap and count; a tone with a spoken word; inserting or layering a second sound; versions of one sound for the later tiers of a ladder.
 - **Phase 3:** change of speed; matching sounds by perceived loudness; hearing a sound as a laptop speaker or an older ear would; a check that two rules' sounds can be told apart; sound packs.
 - **Never, as planned here:** microphone recording (O3), more than one layer, plug-ins, any network use.
 - Removing or renaming a sound in the app. That stays in the Finder, as 1.3 decided, and a sidecar whose sound has gone is removed by Task 5's sweep.
