@@ -156,6 +156,51 @@ final class SoundEditStoreTests: XCTestCase {
         XCTAssertEqual(store.open("Long"), .failure(.tooLong(frames: 121 * SampleBuffer.sampleRate)))
     }
 
+    func testASoundThatIsReplacedInTheMomentItIsOpenedOpensAsItWasLookedUp() throws {
+        let file = try tone("custom/Alarm.wav", seconds: 0.5)
+        let old = try Data(contentsOf: file)
+        var opening = store
+        opening.afterTheFileIsOpened = { [custom] in
+            // What a save that replaces it does, in the moment after the lookup and before the read.
+            try? FileManager.default.moveItem(at: file, to: custom.appendingPathComponent(".replaced.wav"))
+            _ = try? TestAudio.write(file, seconds: 0.2, rate: 8_000, channels: 1)
+        }
+        let opened = try opened("Alarm", using: opening)
+        XCTAssertEqual(Double(opened.source.frameCount), 0.5 * 48_000, accuracy: 64, "the sound that was found, and not a failure")
+        XCTAssertEqual(opened.recipe.source.digest, digest(old))
+        XCTAssertEqual(opened.soundDigest, digest(old))
+    }
+
+    func testASoundThatIsDeletedInTheMomentItIsOpenedStillOpens() throws {
+        let file = try tone("custom/Alarm.wav")
+        var opening = store
+        opening.afterTheFileIsOpened = { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(try opened("Alarm", using: opening).name, "Alarm")
+    }
+
+    func testASoundTheEditorSavedKeepsItsEditsWhenItIsReplacedInTheMomentItIsOpened() throws {
+        try tone("custom/Alarm.wav")
+        let first = try opened("Alarm")
+        XCTAssertEqual(saved(try louder(first), of: first, as: "Alarm 2"), .success(.saved("Alarm 2")))
+        let file = custom.appendingPathComponent("Alarm 2.wav")
+        var opening = store
+        opening.afterTheFileIsOpened = { try? FileManager.default.removeItem(at: file) }
+        XCTAssertTrue(try opened("Alarm 2", using: opening).hasEdits, "it was read from the file that was opened")
+    }
+
+    func testTheLockIsLetGoOfBeforeASoundIsRead() throws {
+        try tone("custom/Alarm.wav")
+        var opening = store
+        var free: Bool?
+        opening.afterTheFileIsOpened = {
+            let taken = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async { SoundInstall.whileTheFolderIsUntouched { _ = taken.signal() } }
+            free = taken.wait(timeout: .now() + HeldRename.patience) == .success
+        }
+        _ = try opened("Alarm", using: opening)
+        XCTAssertEqual(free, true, "an alert is not kept waiting for a sound to be read")
+    }
+
     func testASoundOpensOffTheMainActor() async throws {
         try tone("custom/Alarm.wav")
         let library = self.library
@@ -747,6 +792,36 @@ final class SoundEditStoreTests: XCTestCase {
         XCTAssertFalse(sweepFinishedWhileHeld, "the sweep waits for the sound to have its name")
         XCTAssertEqual(result.value, .success("Alarm"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: edits.path), "the edits of a sound being replaced are not those of one that is gone")
+    }
+
+    func testTheEditsOfAGoneSoundAreDeletedAfterTheLockIsLetGoOfAndNotUnderIt() throws {
+        let old = try sidecarOf("Gone", age: SoundInstall.staleAfter + 60)
+        var deleted: [URL] = []
+        var free: [Bool] = []
+        SoundEditStore.removeOrphanedSidecars(library: library) { url in
+            let taken = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async { SoundInstall.whileTheFolderIsUntouched { _ = taken.signal() } }
+            free.append(taken.wait(timeout: .now() + HeldRename.patience) == .success)
+            deleted.append(url)
+            try? FileManager.default.removeItem(at: url)
+        }
+        XCTAssertEqual(free, [true], "nothing waited for a folder to be deleted")
+        XCTAssertEqual(deleted.count, 1)
+        XCTAssertNotEqual(deleted.first?.lastPathComponent, old.lastPathComponent, "it was moved out of sight first")
+        XCTAssertTrue(deleted.first?.lastPathComponent.hasPrefix(SoundEditStore.removingPrefix) == true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: edits.path), "and nothing is left, not even the folder of them")
+    }
+
+    func testEditsAStoppedSweepMovedOutOfSightAreDeletedByTheNextSweepWhateverTheirAge() throws {
+        // As a sweep that was stopped after the rename leaves them, with a sound's edits beside, which are not touched.
+        try tone("custom/Alarm.wav")
+        let kept = try sidecarOf("Alarm", age: SoundInstall.staleAfter * 1_000)
+        let left = edits.appendingPathComponent("\(SoundEditStore.removingPrefix)\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        try Data("source".utf8).write(to: left.appendingPathComponent("source-1.wav"))
+        SoundEditStore.removeOrphanedSidecars(library: library)
+        XCTAssertEqual(listing(edits), ["Alarm.edit"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
     }
 
     func testAddingASoundSweepsOldSidecarsWhoseSoundIsGone() throws {

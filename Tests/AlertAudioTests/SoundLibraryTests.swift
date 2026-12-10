@@ -29,6 +29,20 @@ final class SoundLibraryTests: XCTestCase {
         XCTAssertEqual(library.availableNames, ["Glass", "Hero"])
     }
 
+    func testOneLookAtTheCustomFolderAnswersForEveryNameAsAskingForEachDoes() throws {
+        touch("custom/Alarm.wav")
+        touch("custom/alarm.caf")
+        touch("custom/Bell.mp3")
+        touch("custom/notes.txt")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("custom/Folder.wav"), withIntermediateDirectories: true)
+        let looked = library.customFiles()
+        for name in ["Alarm", "ALARM", "bell", "Folder", "notes", "Nothing"] {
+            XCTAssertEqual(SoundLibrary.files(called: name, in: looked), library.customFiles(named: name), name)
+        }
+        XCTAssertEqual(SoundLibrary.files(called: "alarm", in: looked).map(\.lastPathComponent), ["Alarm.wav", "alarm.caf"].sorted())
+        XCTAssertEqual(SoundLibrary.files(called: "Folder", in: looked), [], "a folder is not a sound")
+    }
+
     func testLookupIgnoresCase() {
         touch("system/Glass.aiff")
         XCTAssertEqual(library.url(for: "glass")?.lastPathComponent, "Glass.aiff")

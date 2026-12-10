@@ -133,6 +133,10 @@ public final class AlertPlayer {
 
     private var cache: [URL: (buffer: AVAudioPCMBuffer, peak: Float)] = [:]
 
+    /// Reads an opened sound whole and brings it to the graph's format. A test makes it wait, to hold the
+    /// player in the middle of a read, and looks at the sounds folder's lock from another thread.
+    var decode: (AVAudioFile) throws -> AVAudioPCMBuffer = { try SoundDecoding.decode($0, maximumSeconds: AlertPlayer.maximumSeconds) }
+
     /// When a part counts as finished: once heard, live. Offline nothing is
     /// ever played back, so "played back" never fires; there, rendered is the
     /// nearest thing a test can observe.
@@ -494,17 +498,33 @@ public final class AlertPlayer {
         let gainDB: Double
     }
 
+    /// A sound found in the folder: its name, and either what was decoded of it before or the file, opened and not yet read.
+    private enum Found {
+        case decoded(AVAudioPCMBuffer, peak: Float)
+        case opened(AVAudioFile, URL)
+    }
+
     func resolve(_ name: String, ruleGainDB: Double) throws -> ResolvedSound {
-        // The sound is looked up, and its file read, while nothing is renaming in the folder. A save that
+        // The sound is looked up, and its file opened, while nothing is renaming in the folder. A save that
         // replaces a sound sets it aside and gives the new one its name, and between those two renames nothing
         // has the name: an alert that looked then would find no sound. What it waits for is the renames, which
-        // are all anything else holds this for (`SoundInstall.whileTheFolderIsUntouched`). The file is read
-        // inside, so that it is not renamed away between the lookup and the open.
-        let (displayName, buffer, peak) = try SoundInstall.whileTheFolderIsUntouched { () throws -> (String, AVAudioPCMBuffer, Float) in
+        // are all anything else holds this for (`SoundInstall.whileTheFolderIsUntouched`). The file is opened
+        // inside, so that it is not renamed away between the lookup and the open, and is read outside: an open
+        // file is not lost when its name is taken, and a long sound is not read while a save waits to rename.
+        // A sound already decoded is not opened.
+        let (displayName, found) = try SoundInstall.whileTheFolderIsUntouched { () throws -> (String, Found) in
             guard let url = library.url(for: name) else { throw Failure.soundNotFound(name) }
             let displayName = url.deletingPathExtension().lastPathComponent
-            let (buffer, peak) = try load(url, as: displayName)
-            return (displayName, buffer, peak)
+            if let cached = cache[url] { return (displayName, .decoded(cached.buffer, peak: cached.peak)) }
+            return (displayName, .opened(try open(url, as: displayName), url))
+        }
+        let buffer: AVAudioPCMBuffer
+        let peak: Float
+        switch found {
+        case .decoded(let decoded, let measured):
+            (buffer, peak) = (decoded, measured)
+        case .opened(let file, let url):
+            (buffer, peak) = try load(file, from: url, as: displayName)
         }
         guard let gain = Loudness.appliedGainDB(forPeak: peak, ruleGainDB: ruleGainDB) else {
             throw Failure.silent(displayName)
@@ -609,12 +629,26 @@ public final class AlertPlayer {
         engine.stop()
     }
 
-    /// Decodes and converts the file through `SoundDecoding`, which the sound editor reads sounds
-    /// through too, and says what is the matter in this player's own words.
-    private func load(_ url: URL, as name: String) throws -> (buffer: AVAudioPCMBuffer, peak: Float) {
-        if let cached = cache[url] { return cached }
+    /// Opens the file through `SoundDecoding`, which the sound editor opens sounds through too, and says what is
+    /// the matter in this player's own words.
+    private func open(_ url: URL, as name: String) throws -> AVAudioFile {
         do {
-            let converted = try SoundDecoding.decode(url, maximumSeconds: Self.maximumSeconds)
+            return try SoundDecoding.open(url)
+        } catch SoundDecoding.Failure.unreadable(let reason) {
+            throw Failure.unreadable(sound: name, reason: reason)
+        } catch {
+            throw Failure.unreadable(sound: name, reason: error.localizedDescription)
+        }
+    }
+
+    /// Decodes and converts the opened file through `SoundDecoding`, which the sound editor reads sounds
+    /// through too, and says what is the matter in this player's own words. The file may have lost its name since it
+    /// was opened, to a sound that replaced it, and what is kept is the sound that was opened: the main actor, which
+    /// is where a save makes the player forget what it decoded, cannot do so until this has returned, so what is kept
+    /// of an old sound is dropped as soon as the save is told of.
+    private func load(_ file: AVAudioFile, from url: URL, as name: String) throws -> (buffer: AVAudioPCMBuffer, peak: Float) {
+        do {
+            let converted = try decode(file)
             let loaded = (converted, Self.peak(of: converted))
             cache[url] = loaded
             return loaded

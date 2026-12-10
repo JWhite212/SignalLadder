@@ -64,7 +64,19 @@ public struct SoundLibrary: Sendable {
     /// The user's own files called `name`, ignoring case and whatever their
     /// type: Alarm.wav and alarm.mp3 are one sound to a rule.
     func customFiles(named name: String) -> [URL] {
-        Self.sounds(in: customDirectory).filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map(\.url)
+        Self.files(called: name, in: customFiles())
+    }
+
+    /// Everything in the user's own folder that is a sound by its type, in one look at the folder. For a
+    /// caller that asks about several names and would otherwise look once for each: a name is then asked
+    /// of the list with `files(called:in:)`, which gives what `customFiles(named:)` does.
+    func customFiles() -> [(name: String, url: URL)] {
+        Self.sounds(in: customDirectory)
+    }
+
+    /// The files of `files` called `name`, ignoring case, folders left out.
+    static func files(called name: String, in files: [(name: String, url: URL)]) -> [URL] {
+        files.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map(\.url)
             .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true }
     }
 

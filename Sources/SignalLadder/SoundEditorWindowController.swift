@@ -57,14 +57,19 @@ final class SoundEditorWindowController: NSObject, NSWindowDelegate {
     ///   - ruleGainDB: the rule's gain, which a preview is played with as an alert is.
     ///   - saved: told the name a Save as New gave the sound, so that the rule can name it.
     func show(sound name: String, ruleGainDB: Double, saved: @escaping (String) -> Void) {
-        // A window that is showing a sound with edits that are not saved is not given another without asking.
-        if isOpen, model?.hasUnsavedEdits == true {
+        // A window that is showing a sound with edits that are not saved is not given another without asking, and
+        // one that is saving a sound is not given another at all until the save has finished, as closing it waits.
+        guard isOpen else { return replace(with: name, ruleGainDB: ruleGainDB, saved: saved) }
+        switch SoundCloseQuestion.step(hasUnsavedEdits: model?.hasUnsavedEdits == true, isSaving: model?.isSaving == true) {
+        case .proceed:
+            replace(with: name, ruleGainDB: ruleGainDB, saved: saved)
+        case .ask:
             bringForward()
             askAboutUnsavedEdits { [weak self] proceed in
                 if proceed { self?.replace(with: name, ruleGainDB: ruleGainDB, saved: saved) }
             }
-        } else {
-            replace(with: name, ruleGainDB: ruleGainDB, saved: saved)
+        case .wait:
+            bringForward()
         }
     }
 
