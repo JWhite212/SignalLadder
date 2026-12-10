@@ -488,8 +488,8 @@ public struct SoundEditStore {
     }
 
     /// Writes samples as the file the sound is kept in: 48 kHz, float, 32 bits, a WAV, so that a level
-    /// over full scale is kept as it is (Ruling 14).
-    private static func write(_ samples: SampleBuffer, to url: URL) throws {
+    /// over full scale is kept as it is (Ruling 14). Not private: `SoundMaker` writes a sound it makes in the same format.
+    static func write(_ samples: SampleBuffer, to url: URL) throws {
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(SampleBuffer.sampleRate),
                                          channels: AVAudioChannelCount(samples.channelCount), interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.frameCount)),
