@@ -36,6 +36,22 @@ final class SoundSaveNamingTierTests: XCTestCase {
         XCTAssertEqual(suggestion("Pulse", .final, own: ["Pulse", "Pulse repeat"]), "Pulse final")
     }
 
+    func testALetterThatFoldsToTwoIsComparedAsTheVerdictComparesIt() {
+        // "ß" and "SS", and the "ﬁ" ligature and "FI", are one name to the folder's comparison though their lowercased
+        // forms differ, so a name offered must be judged free by the comparison the verdict itself makes.
+        for (base, own) in [("Straße", "STRASSE"), ("ﬁsh", "FISH")] {
+            for role in roles {
+                let word = PulseDesignText.tierWord(for: role).map { " " + $0.uppercased() } ?? ""
+                let taken: Set<String> = [own + word]
+                let offered = suggestion(base, role, own: taken)
+                XCTAssertEqual(SoundSaveNaming.verdict(for: offered, ownSounds: taken, macOSSounds: macOS), .free(offered),
+                               "\(base) for \(role) was offered as \(offered)")
+            }
+        }
+        let edited = SoundSaveNaming.suggestedName(for: "Straße", ownSounds: ["STRASSE 2"], macOSSounds: macOS)
+        XCTAssertEqual(SoundSaveNaming.verdict(for: edited, ownSounds: ["STRASSE 2"], macOSSounds: macOS), .free(edited))
+    }
+
     func testTheNameIsComparedIgnoringCaseAsTheLibraryComparesIt() {
         XCTAssertEqual(suggestion("Pulse", .repeating, own: ["PULSE REPEAT"]), "Pulse repeat 2")
         XCTAssertEqual(suggestion("Pulse", .first, own: ["pulse"]), "Pulse 2")

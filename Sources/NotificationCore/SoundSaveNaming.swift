@@ -62,7 +62,7 @@ public enum SoundSaveNaming {
     /// again counts up and does not pile numbers on. A number is a counter only when
     /// it is one to three digits after a space, so "Alarm 2024" becomes "Alarm 2024 2".
     public static func suggestedName(for source: String, ownSounds: Set<String>, macOSSounds: Set<String>) -> String {
-        let taken = Set((ownSounds.union(macOSSounds)).map { $0.lowercased() })
+        let taken = ownSounds.union(macOSSounds)
         let name = source.trimmingCharacters(in: .whitespacesAndNewlines)
         var base = name
         var number = 2
@@ -78,7 +78,7 @@ public enum SoundSaveNaming {
         if base.isEmpty { base = SoundEditorText.untitledSoundName }
         while true {
             let candidate = fitted(base, tail: " \(number)")
-            if !taken.contains(candidate.lowercased()) { return candidate }
+            if spelling(of: candidate, in: taken) == nil { return candidate }
             number += 1
         }
     }
@@ -94,13 +94,13 @@ public enum SoundSaveNaming {
     /// A name that is blank is "Sound". A base with a character no name may have is not cleaned: the verdict says so.
     public static func suggestedName(forMadeSound base: String, role: AlertEditing.Role, ownSounds: Set<String>,
                                      macOSSounds: Set<String>) -> String {
-        let taken = Set((ownSounds.union(macOSSounds)).map { $0.lowercased() })
+        let taken = ownSounds.union(macOSSounds)
         let name = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let word = PulseDesignText.tierWord(for: role).map { " " + $0 } ?? ""
         var number = 1
         while true {
             let candidate = fitted(name, tail: word + (number == 1 ? "" : " \(number)"))
-            if !taken.contains(candidate.lowercased()) { return candidate }
+            if spelling(of: candidate, in: taken) == nil { return candidate }
             number += 1
         }
     }
@@ -143,7 +143,9 @@ public enum SoundSaveNaming {
 
     /// The spelling `names` has of `name`. Two sounds can differ only by case on a volume that tells
     /// case apart, and a set has no order, so the first of them in order is the one given: the same
-    /// whatever the set holds them in.
+    /// whatever the set holds them in. The names offered are judged free by this too, so that a name
+    /// offered is never one the verdict calls taken: "ß" and "SS" are one name here, though their
+    /// lowercased forms differ.
     private static func spelling(of name: String, in names: Set<String>) -> String? {
         names.filter { $0.caseInsensitiveCompare(name) == .orderedSame }.min()
     }
