@@ -24,7 +24,7 @@ What it is not: a second layer. Two sounds are never played over one another. Se
 
 ## Owner decisions
 
-Each is the default this plan is written to. They were put to the owner on 2026-12-10, and the answers are recorded here when given.
+Each was put to the owner on 2026-12-10 with the other choice beside it, and the owner chose each as it stands here. O4 was not asked by itself: it follows from the order chosen in O1.
 
 - **O1. Phase 2 is built in three parts, and the first is the pulse designer with the tier versions.** 2a is Tasks 1 to 6. 2b, joining sounds, and 2c, the spoken word, each follow once the part before has been tried in the app. _Otherwise:_ all four at once, which is three times the change to check by ear in one go.
 - **O2. A made sound keeps no record of its settings.** It is a plain WAV. To change it, make another, or open it in the editor as any sound. _Otherwise:_ the settings are kept beside the sound so the sheet can open on them again. That is a new file in the `.edits` folder or a second version of the recipe, a change to the save path that phase 1 took most care over, and 1.3.0, which is already published, would drop them at its next save of that sound without saying so.
@@ -94,7 +94,7 @@ Nothing else. A file a crash left is removed the next time a sound is added, sav
 
 ## The plan
 
-Each task is one pull request against `main`, green on both toolchains, with every new test seen to fail once. Nothing new can be reached until Task 5.
+Tasks 2 to 4 are one pull request against `main`, a commit each, since none of them can be reached. Every later task is a pull request of its own. Each is green on both toolchains, with every new test seen to fail once. Nothing new can be reached until Task 5.
 
 ### Task 1: this plan
 
