@@ -38,4 +38,12 @@ final class SoundInstallWiringTests: XCTestCase {
         let recover = try body(of: "public func recoverSetAsideSounds() -> [String] {", in: installer)
         XCTAssertEqual(trimmed(recover), "Self.whileTheFolderIsUntouched { recoverWhileUntouched() }")
     }
+
+    func testRecoveryListsTheFolderForTheSoundsOnlyWhenSomethingIsSetAside() throws {
+        let installer = try packageCode("Sources/AlertAudio/SoundInstall.swift")
+        let recover = try body(of: "private func recoverWhileUntouched() -> [String] {", in: installer)
+        XCTAssertEqual(count("library.customFiles()", in: recover), 1, "one listing of the sounds for all the attempts")
+        XCTAssertTrue(recover.contains("let sounds = asides.isEmpty ? [] : library.customFiles()"),
+                      "and none when no sound is set aside, as every look at the folder pays for it under the lock")
+    }
 }
