@@ -1,0 +1,203 @@
+// Sources/NotificationCore/PulseDesignText.swift
+import Foundation
+
+/// Every word the sheet that makes a sound shows or says (sound editor phase 2 plan, Task 4), worded here where it
+/// is tested, as `SoundEditorText` words the editor's window.
+///
+/// The sheet holds no sentence of its own. A word that the editor already has is that word and not a second one:
+/// Play, Stop and Cancel, the Name label, the line that gives a length, the sentence for a preview that an alert
+/// sounding has refused and what is said of a name. A sentence about a number says the number the pattern is
+/// held to, read from `PulseDesign.Limits`, so setting a threshold by ear changes what the sheet says and not only
+/// what it does. Nothing says "frame", "render" or any other word that belongs to the code: a person makes a
+/// sound out of pulses, in hertz, milliseconds and seconds.
+public enum PulseDesignText {
+    // MARK: - The sheet
+
+    public static let title = "Make a Sound"
+
+    /// Beside the list of patterns to start from.
+    public static let presetLabel = "Start from"
+
+    /// Said once under the controls, and what the plan's Ruling 5 says: the player brings every sound to one peak,
+    /// so a sound that is only louder would be the same alert, and what can differ is the pattern.
+    public static let levelNote = "Every sound plays at the same level, so how urgent it is lies in the pattern: "
+        + "a shorter gap, a higher pitch or more pulses, and not a louder sound."
+
+    // MARK: - The controls
+
+    public static let pitchLabel = "Pitch"
+    public static let secondPitchLabel = "Second pitch"
+    public static let pulseLengthLabel = "Pulse length"
+    public static let gapLabel = "Gap between pulses"
+    public static let countLabel = "Pulses"
+
+    /// What VoiceOver calls each control. The visible label is short because the value is beside it; these say
+    /// what the control is for and in what it is measured.
+    public static let pitchAccessibilityLabel = "Pitch of each pulse, in hertz"
+    public static let secondPitchAccessibilityLabel = "Pitch of every other pulse, in hertz. Off keeps one pitch throughout."
+    public static let pulseLengthAccessibilityLabel = "How long each pulse lasts"
+    public static let gapAccessibilityLabel = "How long the silence between two pulses lasts"
+    public static let countAccessibilityLabel = "How many pulses there are"
+
+    /// The switch that gives every other pulse a pitch of its own.
+    public static let secondPitchSwitchLabel = "Use a second pitch"
+
+    /// The second pitch's value when it is off.
+    public static let secondPitchOff = "Off"
+
+    /// The pitch as it is set: "880 hertz".
+    public static func pitchValue(_ hertz: Double) -> String {
+        "\(NumberText.plain(hertz.rounded())) hertz"
+    }
+
+    /// The second pitch as it is set: a pitch, or "Off" for none.
+    public static func secondPitchValue(_ hertz: Double?) -> String {
+        hertz.map(pitchValue) ?? secondPitchOff
+    }
+
+    /// A pulse's length as it is set: "150 milliseconds", or "1.5 seconds" from a second up.
+    public static func pulseLengthValue(_ seconds: Double) -> String { duration(seconds) }
+
+    /// The gap as it is set, in the same units as a pulse, and "no gap" for none.
+    public static func gapValue(_ seconds: Double) -> String {
+        seconds > 0 ? duration(seconds) : "no gap"
+    }
+
+    /// How many pulses there are: "3 pulses", "1 pulse".
+    public static func countValue(_ count: Int) -> String { "\(count) pulse\(count == 1 ? "" : "s")" }
+
+    /// A time in milliseconds when it is under a second and in seconds from then on, to hundredths: "80 milliseconds",
+    /// "1 millisecond", "1 second", "1.25 seconds".
+    private static func duration(_ seconds: Double) -> String {
+        let milliseconds = (seconds * 1000).rounded()
+        if milliseconds < 1000 {
+            let text = NumberText.plain(milliseconds)
+            return "\(text) millisecond\(text == "1" ? "" : "s")"
+        }
+        let text = NumberText.plain((milliseconds / 10).rounded() / 100)
+        return "\(text) second\(text == "1" ? "" : "s")"
+    }
+
+    // MARK: - What it comes to
+
+    /// The whole length of the pattern: "Length: 1.2 seconds". The editor's own line, since it is the same thing said.
+    public static func lengthLine(frames: Int) -> String { SoundEditorText.lengthReadout(frames: frames) }
+
+    /// Said when the pattern chosen would be longer than a sound may be, and so has fewer pulses than were asked for.
+    public static func countLowered(to count: Int) -> String {
+        let longest = SampleBuffer.seconds(frames: PulseDesign.Limits.longestFrames)
+        let text = NumberText.plain(longest)
+        return "The number of pulses was lowered to \(countValue(count)) to keep the sound to \(text) second\(text == "1" ? "" : "s")."
+    }
+
+    // MARK: - Advice
+
+    /// Said for a pitch under `PulseDesign.Limits.adviseLowPitchBelowHz`. Advice, not a stop.
+    public static var lowPitchAdvice: String {
+        "Below \(pitchValue(PulseDesign.Limits.adviseLowPitchBelowHz)) a laptop's speakers play little of a tone, "
+            + "so it may be hard to hear."
+    }
+
+    /// Said for a pitch over `PulseDesign.Limits.adviseHighPitchAboveHz`. Advice, not a stop.
+    public static var highPitchAdvice: String {
+        "Above \(pitchValue(PulseDesign.Limits.adviseHighPitchAboveHz)) a tone is shrill, "
+            + "and some people will not hear it well."
+    }
+
+    /// What to say of a pitch: the advice for a pitch under or over its thresholds, and nil between them.
+    public static func pitchAdvice(forHz hertz: Double) -> String? {
+        if hertz < PulseDesign.Limits.adviseLowPitchBelowHz { return lowPitchAdvice }
+        if hertz > PulseDesign.Limits.adviseHighPitchAboveHz { return highPitchAdvice }
+        return nil
+    }
+
+    /// What to say of a pattern's pitches, each sentence once, in the order the pitches are heard.
+    public static func advice(for design: PulseDesign) -> [String] {
+        var sentences: [String] = []
+        for hertz in [design.pitchHz] + (design.secondPitchHz.map { [$0] } ?? []) {
+            if let sentence = pitchAdvice(forHz: hertz), !sentences.contains(sentence) { sentences.append(sentence) }
+        }
+        return sentences
+    }
+
+    // MARK: - The patterns to start from
+
+    /// What each preset is called, by its id. A preset with no entry here is shown under the name it has in code,
+    /// which a test keeps from happening.
+    private static let presetWords: [String: String] = [
+        "steady-beeps": "Steady beeps",
+        "double-tap": "Double tap",
+        "two-tone": "Two tones",
+        "low-pulses": "Low pulses",
+        "rapid-run": "Rapid run",
+        "long-tone": "One long tone",
+    ]
+
+    public static func presetName(_ preset: PulseDesign.Preset) -> String {
+        presetWords[preset.id] ?? preset.name
+    }
+
+    /// Whether a preset has a name of its own here and does not fall back on the one it has in code.
+    static func hasPresetName(_ preset: PulseDesign.Preset) -> Bool { presetWords[preset.id] != nil }
+
+    // MARK: - The names of the tiers
+
+    /// The word a sound made for a later step of a rule's ladder carries after the name, so that a made sound says
+    /// which step it is for: "Pulse repeat", "Pulse final". The first alert's has none.
+    public static func tierWord(for role: AlertEditing.Role) -> String? {
+        switch role {
+        case .first: return nil
+        case .repeating: return "repeat"
+        case .final: return "final"
+        }
+    }
+
+    // MARK: - The buttons
+
+    public static let play = SoundEditorText.Command.play.title
+    public static let stop = SoundEditorText.Command.stop.title
+    public static let make = "Make"
+    /// The Make button while a make is under way.
+    public static let making = "Making…"
+    public static let cancel = EditorText.cancel
+
+    /// Said when Play is pressed while an alert is sounding. The editor's sentence, since it is the same refusal.
+    public static let previewRefused = SoundEditorText.previewRefused
+
+    // MARK: - When a make fails
+
+    /// Why a sound was not made, as a sentence. A make never replaces a sound, so none of these points to saving
+    /// over one, and none names a step of the work: only what a person can do about it. By a switch with no default,
+    /// so a way of failing that is given a case is a build that fails and not one that is never worded.
+    public static func makeFailure(_ failure: SoundSaveFailure) -> String {
+        let longest = SampleBuffer.seconds(frames: SoundRecipe.savableFrames)
+        let seconds = NumberText.plain(longest)
+        switch failure {
+        case .badName:
+            return "That name cannot be used for a sound. Choose another."
+        case .systemSound(let name):
+            return SoundEditorText.nameProblem(.macOSSound(name))
+        case .alreadyExists(let name):
+            return SoundEditorText.nameInUse(name, replaceable: false)
+        case .cannotSetAside(let name):
+            return "Making a sound never replaces one, and “\(name)” is a sound you already have. Choose another name."
+        case .silent:
+            return "There is nothing to hear in it, so it was not made."
+        case .tooLong:
+            return "It is longer than \(seconds) second\(seconds == "1" ? "" : "s"), so it was not made."
+        case .sourceChanged:
+            return "The sound changed while it was being made, so it was not kept. Try again."
+        case .unreadable(let reason):
+            return sentence("The sound that was made could not be read back, so it was not kept: \(reason)")
+        case .couldNotWrite(let reason):
+            guard let reason, !reason.isEmpty else { return "The sound could not be written, so it was not made." }
+            return sentence("The sound could not be written, so it was not made: \(reason)")
+        }
+    }
+
+    /// `text` as a sentence: with a full stop unless it already ends one.
+    private static func sentence(_ text: String) -> String {
+        guard let last = text.last else { return text }
+        return ".!?".contains(last) ? text : text + "."
+    }
+}
