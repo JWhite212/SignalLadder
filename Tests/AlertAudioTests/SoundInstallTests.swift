@@ -121,6 +121,66 @@ final class SoundInstallTests: XCTestCase {
         XCTAssertEqual(try bytes("Alarm.wav"), new)
     }
 
+    /// A replace stopped after its new sound had its name: the old `Alarm.caf` is still set aside, under `attempt`'s name.
+    private func stopAReplaceAfterTheNewSoundHasItsName(attempt: String) throws -> String {
+        try audio("custom/Alarm.wav", seconds: 0.1)
+        let hidden = SoundInstall.asideName(for: "Alarm.caf", attempt: attempt, newType: "wav")
+        try audio("custom/\(hidden)", seconds: 0.1)
+        return hidden
+    }
+
+    func testTheSetAsideSoundsOfAReplaceThatWasStoppedAreDeletedByTheNextLookAfterTheLockIsLetGo() throws {
+        let hidden = try stopAReplaceAfterTheNewSoundHasItsName(attempt: attempt)
+        var removed: [String] = []
+        var lockWasFree: [Bool] = []
+        var recovering = installer
+        recovering.remove = { [self] url in
+            lockWasFree.append(lockCanBeTakenByAnotherThread())
+            removed.append(url.lastPathComponent)
+            try? FileManager.default.removeItem(at: url)
+        }
+        XCTAssertEqual(recovering.recoverSetAsideSounds(), [], "none is put back beside the sound that replaced it")
+        XCTAssertEqual(removed, [hidden])
+        XCTAssertEqual(lockWasFree, [true], "nothing waited for a sound to be deleted")
+        XCTAssertEqual(listing(), ["Alarm.wav"])
+    }
+
+    func testTheRenderingOfAReplaceThatWasNotFinishedIsDeletedAfterTheLockIsLetGo() throws {
+        try audio("custom/Alarm.wav", seconds: 0.1)
+        try FileManager.default.moveItem(
+            at: custom.appendingPathComponent("Alarm.wav"),
+            to: custom.appendingPathComponent(SoundInstall.asideName(for: "Alarm.wav", attempt: attempt, newType: "wav")))
+        let staged = try rendering()
+        var removed: [String] = []
+        var lockWasFree: [Bool] = []
+        var recovering = installer
+        recovering.remove = { [self] url in
+            lockWasFree.append(lockCanBeTakenByAnotherThread())
+            removed.append(url.lastPathComponent)
+            try? FileManager.default.removeItem(at: url)
+        }
+        XCTAssertEqual(recovering.recoverSetAsideSounds(), ["Alarm"])
+        XCTAssertEqual(removed, [staged.lastPathComponent])
+        XCTAssertEqual(lockWasFree, [true])
+        XCTAssertEqual(listing(), ["Alarm.wav"], "the old sound is back and the rendering is gone")
+    }
+
+    func testAnInstallThatFinishesAStoppedReplaceFirstDeletesWhatItSetAsideAfterTheLockIsLetGo() throws {
+        let hidden = try stopAReplaceAfterTheNewSoundHasItsName(attempt: "99999999-8888-7777-6666-555555555555")
+        var removed: [String] = []
+        var lockWasFree: [Bool] = []
+        var installing = installer
+        installing.remove = { [self] url in
+            lockWasFree.append(lockCanBeTakenByAnotherThread())
+            removed.append(url.lastPathComponent)
+            try? FileManager.default.removeItem(at: url)
+        }
+        XCTAssertEqual(installing.install(try rendering(), as: "Other", replacing: false), .success("Other"))
+        XCTAssertEqual(removed, [hidden])
+        XCTAssertEqual(lockWasFree, [true])
+        XCTAssertEqual(listing(), ["Alarm.wav", "Other.wav"])
+    }
+
     func testARenameThatFailsPutsEveryOldSoundBackAndLeavesNothingHidden() throws {
         try audio("custom/Alarm.wav", seconds: 0.1)
         try audio("custom/alarm.caf", seconds: 0.1)

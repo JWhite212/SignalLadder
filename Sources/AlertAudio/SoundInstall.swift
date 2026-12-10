@@ -59,9 +59,11 @@ public struct SoundInstall {
     /// Held only for what is quick, and for none of what is slow: a few renames, a look at the folder,
     /// one sound's edits looked at and moved out of sight, and a lookup of a sound and the opening of its
     /// file. Nothing that writes, renders, reads, converts or deletes a sound is done under it: a file is
-    /// opened under it and read after, as an open file is not lost when its name is taken, and what a
-    /// replace set aside, and the edits a sweep moved, are deleted after it is let go. So an alert waits for
-    /// a few renames and not for a save, nor for a sound to be read. Recursive, as giving a name finishes a
+    /// opened under it and read after, as an open file is not lost when its name is taken. Every delete of a
+    /// sound is done after it is let go: what a replace set aside, what finishing a stopped replace found
+    /// done with (the sounds set aside for a replace that was finished, and the staged copies of one that was
+    /// not), and the edits a sweep moved. Only a folder of edits that is empty is removed under it. So an
+    /// alert waits for a few renames and not for a save, nor for a sound to be read or deleted. Recursive, as giving a name finishes a
     /// stopped replace first, so a thread that holds it may take it again and never waits on itself. Nothing
     /// done under it waits for the main actor or for another lock, so it is never part of a cycle.
     static let folderLock = NSRecursiveLock()
@@ -172,14 +174,16 @@ public struct SoundInstall {
         defer { try? FileManager.default.removeItem(at: staged) }
         let isSaved = staged.lastPathComponent.hasPrefix(Self.renderingPrefix)
         guard isSaved ? Self.isSafeToSave(name: name) : Self.isSafe(name: name) else { return .failure(.badName) }
+        // Deleted after the lock is let go, whatever the outcome: nothing waits for sounds to be deleted, those
+        // this replace set aside and those the finish of a stopped replace, made first, judged were done with.
+        // A stop before they are leaves them hidden, and `recoverSetAsideSounds` finishes the replace by them.
+        var toDelete: [URL] = []
+        defer { for file in toDelete { remove(file) } }
         do {
             let given = try Self.whileTheFolderIsUntouched {
-                try giveName(name, to: staged, type: held.type, attempt: held.attempt, replacing: replacing)
+                try giveName(name, to: staged, type: held.type, attempt: held.attempt, replacing: replacing, toDelete: &toDelete)
             }
-            // After the lock is let go: nothing waits for sounds to be deleted. A stop before they are
-            // leaves them set aside under the names `recoverSetAsideSounds` finishes the replace by.
-            for hidden in given.replaced { remove(hidden) }
-            return .success(given.name)
+            return .success(given)
         } catch let refusal as SoundImport.Refusal {
             return .failure(refusal)
         } catch {
@@ -187,15 +191,17 @@ public struct SoundInstall {
         }
     }
 
-    /// Gives the staged sound its name. Returns the name, and the hidden files of the sounds it replaced, which are
-    /// the caller's to delete once the lock is let go.
-    private func giveName(_ name: String, to staged: URL, type: String, attempt: String, replacing: Bool) throws -> (name: String, replaced: [URL]) {
+    /// Gives the staged sound its name. Adds to `toDelete` what is to be deleted: what finishing a stopped replace
+    /// first judged to go, which is there however this ends, and the hidden files of the sounds it replaced, once
+    /// it has. They are the caller's to delete once the lock is let go.
+    private func giveName(_ name: String, to staged: URL, type: String, attempt: String, replacing: Bool,
+                          toDelete: inout [URL]) throws -> String {
         let files = FileManager.default
         let folder = library.customDirectory.resolvingSymlinksInPath()
         // First, so that a sound a stopped replace left set aside is back
         // under its name before this add asks what is there. It leaves this
         // add's own staged copy alone: nothing is set aside for it yet.
-        recoverSetAsideSounds()
+        toDelete += recoverWhileUntouched().toDelete
         // Asked again: the folder may have changed while the copy was made.
         if let system = library.systemName(matching: name) { throw SoundImport.Refusal.systemSound(system) }
         let existing = library.customFiles(named: name)
@@ -225,7 +231,8 @@ public struct SoundInstall {
             for pair in aside.reversed() { try? files.moveItem(at: pair.hidden, to: pair.original) }
             throw SoundImport.Refusal.couldNotCopy(error.localizedDescription)
         }
-        return (name, aside.map(\.hidden))
+        toDelete += aside.map(\.hidden)
+        return name
     }
 
     // MARK: - Recovering
@@ -246,14 +253,22 @@ public struct SoundInstall {
     /// deleted on a guess cannot be had back. Returns the sound names it put back.
     @discardableResult
     public func recoverSetAsideSounds() -> [String] {
-        Self.whileTheFolderIsUntouched { recoverWhileUntouched() }
+        let recovered = Self.whileTheFolderIsUntouched { recoverWhileUntouched() }
+        // After the lock is let go, so that nothing waits for a sound to be deleted. A stop before they are
+        // leaves them where they are, and the next look judges them as this one did.
+        for file in recovered.toDelete { remove(file) }
+        return recovered.restored
     }
 
-    private func recoverWhileUntouched() -> [String] {
+    /// Puts back what was not replaced, and says what is to be deleted: the sounds set aside for a replace that
+    /// was finished, and the staged copies of those that were not. Nothing is deleted here, which is done under
+    /// the lock: it is the caller's to do once the lock is let go.
+    private func recoverWhileUntouched() -> (restored: [String], toDelete: [URL]) {
         let files = FileManager.default
         let folder = library.customDirectory.resolvingSymlinksInPath()
         let all = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         var restored: [String] = []
+        var toDelete: [URL] = []
         var unfinished: Set<String> = []
         let asides = all.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).compactMap { hidden in
             Self.setAside(hidden.lastPathComponent).map {
@@ -278,7 +293,7 @@ public struct SoundInstall {
         for aside in asides {
             let original = folder.appendingPathComponent(aside.fileName)
             if wasReplaced[aside.attempt] == true {
-                try? files.removeItem(at: aside.hidden)
+                toDelete.append(aside.hidden)
             } else if !files.fileExists(atPath: original.path) {
                 // The staged copy goes only once the sound is back: until
                 // then it is what says the replace was not finished.
@@ -291,9 +306,9 @@ public struct SoundInstall {
         // The copies that were to replace them, which now must not: left
         // there, a later look would take the replace for finished.
         for staged in all where unfinished.contains(where: { Self.isStaged(staged.lastPathComponent, forAttempt: $0) }) {
-            try? files.removeItem(at: staged)
+            toDelete.append(staged)
         }
-        return restored
+        return (restored, toDelete)
     }
 
     /// Whether `fileName` is a sound staged for the attempt.
