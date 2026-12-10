@@ -1,6 +1,6 @@
 cask "signalladder" do
-  version "1.1.0"
-  sha256 "bde992827c985ac507a937edaba0cfc28d3031add5ae3c6ccb6d56214503d120"
+  version "1.3.0"
+  sha256 "5c6b4a0b1faf26831ae68e0c39e81c647a9408097663964a996ae86de8e6e091"
 
   url "https://github.com/JWhite212/SignalLadder/releases/download/v#{version}/SignalLadder-#{version}.dmg"
   name "SignalLadder"
