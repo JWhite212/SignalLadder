@@ -58,18 +58,21 @@ public struct SoundInstall {
     /// it, while the rules load, recover and alerts play on the main actor.
     ///
     /// Held for what is quick, and for none of what is slow: lookups, the opening of a file, renames, and the
-    /// deletes of the sounds a replace set aside and of the staged copies of a replace that was not finished.
-    /// Those deletes are made under it, at the point each is judged, and not after it is let go: a sound set aside
+    /// deletes of the sounds a replace set aside and of the staged copies of a replace that was not finished, which
+    /// recovery and giving a name make at the point each is judged, and not after the lock is let go: a sound set aside
     /// for a replace that is done with, and still there while the lock is free, is judged again by the next look,
     /// and when a second replace of the same name has meanwhile set the first one's new sound aside, that look
     /// takes the first replace for one that did not happen and puts the oldest sound back over the newest.
-    /// Not done under it: reading, decoding, rendering or writing a sound, and the delete of a swept sidecar. A
-    /// file is opened under it and read after, as an open file is not lost when its name is taken, and a sweep
-    /// moves a sidecar to a name no look judges and deletes it after the lock is let go. A folder of edits is
-    /// removed under it only when it is empty. So an alert waits for a few renames and unlinks and not for a save,
-    /// nor for a sound to be read. Recursive, as giving a name finishes a stopped replace first, so a thread that
-    /// holds it may take it again and never waits on itself. Nothing done under it waits for the main actor or
-    /// for another lock, so it is never part of a cycle.
+    /// Not done under it: reading, decoding, rendering or writing a sound; the delete of a swept sidecar, which a sweep
+    /// moves to a name no look judges and deletes after the lock is let go; the delete of an install's own staged copy,
+    /// made when `install` returns, by which time a failed install has put back what it set aside, so a look that finds
+    /// the copy still there finds nothing set aside for it; and the delete of the staged files a crash left, by age
+    /// (`removeStaleStagedCopies`). A file is opened under it and read after, as an open file is not lost when its name
+    /// is taken. A folder of edits is removed only when it is empty, asked of the folder itself (`rmdir`), by the sweep
+    /// under it and by a save that undoes what it made without it; that call is safe with no lock. So an alert waits
+    /// for a few renames and unlinks and not for a save, nor for a sound to be read. Recursive, as giving a name
+    /// finishes a stopped replace first, so a thread that holds it may take it again and never waits on itself. Nothing
+    /// done under it waits for the main actor or for another lock, so it is never part of a cycle.
     static let folderLock = NSRecursiveLock()
 
     /// Runs `body` with nothing else looking at the folder as these steps do.
@@ -274,7 +277,7 @@ public struct SoundInstall {
         // as if it had been replaced.
         // The folder is looked at once for all of them, and not once for each: nothing is moved until every
         // attempt has been judged, so one look says what each would have seen.
-        let sounds = library.customFiles()
+        let sounds = asides.isEmpty ? [] : library.customFiles()
         var wasReplaced: [String: Bool] = [:]
         for aside in asides where wasReplaced[aside.attempt] == nil {
             let stagedIsThere = all.contains { Self.isStaged($0.lastPathComponent, forAttempt: aside.attempt) }
