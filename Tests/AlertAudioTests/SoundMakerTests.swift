@@ -167,6 +167,19 @@ final class SoundMakerTests: XCTestCase {
         XCTAssertEqual(maker.make(samples: exactly, as: "Thirty"), .success("Thirty"), "thirty seconds is the limit and is allowed")
     }
 
+    func testASampleThatIsNotANumberOrIsInfiniteIsRefusedWhereverItIsAndNothingIsWritten() throws {
+        // The check an added sound meets takes the loudest sample with `max`, which passes over a NaN, so one NaN
+        // among samples that can be heard would be kept in a sound that pages someone.
+        for bad in [Float.nan, .infinity, -.infinity] {
+            var channels = pattern.channels
+            channels[1][100] = bad
+            let samples = SampleBuffer(channels: channels)!
+            XCTAssertEqual(maker.make(samples: samples, as: "Pager"), .failure(.silent), "\(bad)")
+            XCTAssertEqual(listing(), [], "refused before anything is written, so nothing is left to take back")
+        }
+        XCTAssertEqual(maker.make(samples: pattern, as: "Pager"), .success("Pager"), "the name was never taken")
+    }
+
     func testANameThatIsTooManyBytesToBeSavedIsRefusedAsSavingRefusesIt() throws {
         let tooLong = String(repeating: "é", count: SoundInstall.longestNameBytes)
         XCTAssertFalse(SoundInstall.isSafeToSave(name: tooLong))

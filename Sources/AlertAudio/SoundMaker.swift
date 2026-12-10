@@ -37,13 +37,16 @@ public struct SoundMaker {
     /// Installs `samples` as the new sound `name`, and returns the name it was given.
     ///
     /// Refused, with the folder as it was, when the name cannot be a saved sound's, when macOS has a sound of it,
-    /// when the user has one of it in any letter case, when the samples cannot be heard or are more than 30 seconds,
-    /// and when anything cannot be written or moved. A sound that a stopped replace set aside is put back first, so
+    /// when the user has one of it in any letter case, when the samples cannot be heard (silent, or holding a sample
+    /// that is not a finite number) or are more than 30 seconds, and when anything cannot be written or moved. A sound that a stopped replace set aside is put back first, so
     /// that it is asked about as the sound it is.
     public func make(samples: SampleBuffer, as name: String) -> Result<String, SoundSaveFailure> {
         guard SoundInstall.isSafeToSave(name: name) else { return .failure(.badName) }
         // Nothing to hear, and nothing the writer is asked to make a file of.
         guard !samples.isEmpty else { return .failure(.silent) }
+        // The check below takes the loudest sample with `max`, which passes over a NaN, so a stray one among samples
+        // that can be heard would be kept in a sound that pages someone. Any buffer may be handed in, so it is held here.
+        guard samples.channels.allSatisfy({ $0.allSatisfy(\.isFinite) }) else { return .failure(.silent) }
 
         var installer = SoundInstall(library: library)
         installer.move = move
