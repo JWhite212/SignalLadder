@@ -25,8 +25,12 @@ import NotificationCore
 /// one, and the editor calls them from a task of its own; only the giving of a name is a few
 /// renames in one folder, and those are held against the rules' recovery of a stopped replace, which
 /// runs on the main actor, and against the sweep of edits (`SoundInstall.whileTheFolderIsUntouched`).
+/// Opening looks the sound up and opens its file under the same lock, and reads it after.
 public struct SoundEditStore {
     public let library: SoundLibrary
+    /// Called once the sound's file is open and the folder's lock is let go, before any of it is read. A test
+    /// replaces the sound from it, as a save does in the moment between a lookup and a read.
+    var afterTheFileIsOpened: () -> Void = {}
     /// The rename that gives the recipe its place beside the sound, and the sound its name, handed
     /// on to `SoundInstall`. A test makes it fail.
     var move: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
@@ -84,6 +88,10 @@ public struct SoundEditStore {
     /// files and does not look inside folders, so none of it is ever listed as a sound.
     static let editsFolderName = ".edits"
     static let sidecarSuffix = ".edit"
+    /// The hidden name the edits of a sound that has gone are moved to, to be deleted once nothing is waiting: a
+    /// sidecar's name always ends in `.edit` and never begins with a dot, so this is never taken for one, and
+    /// the sweep deletes whatever it finds under it.
+    static let removingPrefix = ".removing-"
     static let recipeFileName = "recipe.json"
     static let sourcePrefix = "source-"
     /// The longest a sound may be to be opened (Ruling 18).
@@ -115,25 +123,63 @@ public struct SoundEditStore {
     /// start as the whole of it. A recipe that cannot be read, is newer than this app, or is for
     /// a file other than the one that is there is no error, and is not touched.
     public func open(_ name: String) -> Result<Opened, SoundOpenFailure> {
-        guard let file = library.url(for: name) else { return .failure(.notFound(name)) }
-        let displayName = file.deletingPathExtension().lastPathComponent
-        let limit = SoundImport.maximumBytes
-        if let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > limit {
-            return .failure(.tooLarge(limitMegabytes: limit / 1_048_576))
+        // The sound is looked up and its file opened while nothing is renaming in the folder, so that a sound that
+        // is being replaced as it is opened is not looked up in the gap between the two renames, nor renamed away
+        // between its lookup and its opening. What is read is read after: an open file is not lost when its name is
+        // taken, and a sound is not read under a lock an alert waits for.
+        let held: Held
+        switch SoundInstall.whileTheFolderIsUntouched({ lookUpAndOpen(name) }) {
+        case .failure(let failure): return .failure(failure)
+        case .success(let found): held = found
         }
-        if let edited = openEdited(file, named: displayName) { return .success(edited) }
-        return openPlain(file, named: displayName)
+        defer { try? held.handle.close() }
+        afterTheFileIsOpened()
+        let bytes: Data
+        do {
+            bytes = try held.handle.readToEnd() ?? Data()
+        } catch {
+            return .failure(.unreadable(error.localizedDescription))
+        }
+        if let edited = openEdited(held.file, named: held.name, bytes: bytes) { return .success(edited) }
+        return openPlain(held, bytes: bytes)
     }
 
-    private func openPlain(_ file: URL, named name: String) -> Result<Opened, SoundOpenFailure> {
-        let bytes: Data
+    /// A sound found in the folder and opened: where it is, what a rule would call it, its bytes' handle, and its
+    /// audio opened to be decoded, which is an error to be said only if the sound has to be decoded from its own file.
+    private struct Held {
+        let file: URL
+        let name: String
+        let handle: FileHandle
+        let audio: Result<AVAudioFile, Error>
+    }
+
+    /// The part of opening that needs nothing else to hold still. Quick: a lookup, two opens and a seek.
+    private func lookUpAndOpen(_ name: String) -> Result<Held, SoundOpenFailure> {
+        guard let file = library.url(for: name) else { return .failure(.notFound(name)) }
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forReadingFrom: file)
+        } catch {
+            return .failure(.unreadable(error.localizedDescription))
+        }
+        let limit = SoundImport.maximumBytes
+        if let size = try? handle.seekToEnd(), size > UInt64(limit) {
+            try? handle.close()
+            return .failure(.tooLarge(limitMegabytes: limit / 1_048_576))
+        }
+        try? handle.seek(toOffset: 0)
+        return .success(Held(file: file, name: file.deletingPathExtension().lastPathComponent, handle: handle,
+                             audio: Result { try SoundDecoding.open(file) }))
+    }
+
+    private func openPlain(_ held: Held, bytes: Data) -> Result<Opened, SoundOpenFailure> {
+        let file = held.file
         let samples: SampleBuffer
         do {
-            bytes = try Data(contentsOf: file)
             guard bytes.count <= SoundImport.maximumBytes else {
                 return .failure(.tooLarge(limitMegabytes: SoundImport.maximumBytes / 1_048_576))
             }
-            samples = try Self.decode(file)
+            samples = try Self.decode(try held.audio.get())
         } catch SoundDecoding.Failure.tooLong(let seconds) {
             return .failure(.tooLong(frames: SampleBuffer.frames(seconds: seconds)))
         } catch SoundDecoding.Failure.unreadable(let reason) {
@@ -148,7 +194,7 @@ public struct SoundEditStore {
             return .failure(.unreadable("it is empty"))
         }
         do {
-            return .success(Opened(name: name, source: samples, recipe: try SoundRecipe(wholeOf: source), hasEdits: false,
+            return .success(Opened(name: held.name, source: samples, recipe: try SoundRecipe(wholeOf: source), hasEdits: false,
                                    sourceFile: file, sourceBytes: bytes, soundFile: file, soundDigest: digest))
         } catch SoundEditRefusal.sourceTooLong(let frames) {
             return .failure(.tooLong(frames: frames))
@@ -159,9 +205,9 @@ public struct SoundEditStore {
 
     /// The sound with the edits it was saved with, or nil when it has none that are for this file
     /// (`savedEdits`), or when the source that is kept cannot be read as the audio the recipe says.
-    private func openEdited(_ file: URL, named name: String) -> Opened? {
-        guard let saved = Self.savedEdits(of: file, named: name, library: library),
-              let samples = try? Self.decode(saved.sourceFile),
+    private func openEdited(_ file: URL, named name: String, bytes: Data) -> Opened? {
+        guard let saved = Self.savedEdits(of: file, named: name, library: library, soundBytes: { bytes }),
+              let samples = try? Self.decode(try SoundDecoding.open(saved.sourceFile)),
               samples.frameCount == saved.stored.recipe.source.frames else { return nil }
         return Opened(name: name, source: samples, recipe: saved.stored.recipe, hasEdits: true, sourceFile: saved.sourceFile,
                       sourceBytes: saved.sourceBytes, soundFile: file, soundDigest: saved.stored.renderedDigest)
@@ -180,13 +226,20 @@ public struct SoundEditStore {
     /// file that is not the one the recipe rendered, or a source that is gone, changed, or not the one the
     /// recipe says.
     private static func savedEdits(of file: URL, named name: String, library: SoundLibrary) -> SavedEdits? {
+        savedEdits(of: file, named: name, library: library, soundBytes: { try? Data(contentsOf: file) })
+    }
+
+    /// As above, with the sound's own bytes given by `soundBytes`, asked for once the recipe has been found, for a
+    /// caller that has the file open and has read it.
+    private static func savedEdits(of file: URL, named name: String, library: SoundLibrary,
+                                   soundBytes: () -> Data?) -> SavedEdits? {
         let folder = library.customDirectory.resolvingSymlinksInPath()
         guard file.deletingLastPathComponent().resolvingSymlinksInPath().path == folder.path,
               file.pathExtension.lowercased() == "wav" else { return nil }
         let sidecar = Self.sidecar(of: name, in: folder)
         guard let recipeBytes = try? Data(contentsOf: sidecar.appendingPathComponent(Self.recipeFileName)),
               let stored = try? SoundRecipeCodec.decode(recipeBytes),
-              let soundBytes = try? Data(contentsOf: file),
+              let soundBytes = soundBytes(),
               Self.digest(of: soundBytes) == stored.renderedDigest else { return nil }
 
         // The name is the recipe file's to say, and so is not taken to be one that stays inside its folder.
@@ -200,7 +253,7 @@ public struct SoundEditStore {
         return SavedEdits(stored: stored, sourceFile: sourceFile, sourceBytes: sourceBytes)
     }
 
-    private static func decode(_ file: URL) throws -> SampleBuffer {
+    private static func decode(_ file: AVAudioFile) throws -> SampleBuffer {
         try SoundDecoding.samples(of: file, maximumSeconds: maximumOpenSeconds,
                                   maximumDecodedBytes: SoundImport.maximumDecodedBytes)
     }
@@ -469,7 +522,8 @@ public struct SoundEditStore {
     /// nothing else has to remember to. Age is the newest change to the folder or anything in it: a
     /// save writes the source before the sound has its name, so a young folder with no sound may be a
     /// save under way. An entry that is not a folder whose name ends in `.edit` is not this code's to remove.
-    static func removeOrphanedSidecars(library: SoundLibrary, now: Date = Date()) {
+    static func removeOrphanedSidecars(library: SoundLibrary, now: Date = Date(),
+                                       delete: (URL) -> Void = { try? FileManager.default.removeItem(at: $0) }) {
         let files = FileManager.default
         let sounds = library.customDirectory.resolvingSymlinksInPath()
         let edits = sounds.appendingPathComponent(editsFolderName, isDirectory: true)
@@ -477,20 +531,28 @@ public struct SoundEditStore {
         guard (try? files.contentsOfDirectory(atPath: sounds.path)) != nil,
               let entries = try? files.contentsOfDirectory(
                 at: edits, includingPropertiesForKeys: [.isDirectoryKey], options: []) else { return }
-        // Held, for each sound's edits in turn and not for the whole sweep, so that a sound that is being
-        // replaced, and so for a moment has no file of its name, is not taken for one that has gone, and an
-        // alert, which waits for the same lock to find its sound, waits for one folder looked at and not
-        // for every folder in the sweep.
+        // Judged, for each sound's edits in turn and not for the whole sweep, under the lock, so that a sound
+        // that is being replaced, and so for a moment has no file of its name, is not taken for one that has
+        // gone, and an alert, which waits for the same lock to find its sound, waits for one folder looked at
+        // and not for every folder in the sweep. Only judged and moved out of sight there: the edits hold a copy
+        // of the source, which may be large, and deleting it is done after the lock is let go.
         for entry in entries {
-            SoundInstall.whileTheFolderIsUntouched {
+            // What an earlier sweep moved and was stopped before it deleted, which nothing else will take.
+            if entry.lastPathComponent.hasPrefix(removingPrefix) {
+                delete(entry)
+                continue
+            }
+            let gone: URL? = SoundInstall.whileTheFolderIsUntouched {
                 let fileName = entry.lastPathComponent
                 guard fileName.hasSuffix(sidecarSuffix), fileName.count > sidecarSuffix.count,
-                      (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return }
+                      (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
                 let name = String(fileName.dropLast(sidecarSuffix.count))
                 guard library.customFiles(named: name).isEmpty,
-                      let changed = newestChange(in: entry), now.timeIntervalSince(changed) > SoundInstall.staleAfter else { return }
-                try? files.removeItem(at: entry)
+                      let changed = newestChange(in: entry), now.timeIntervalSince(changed) > SoundInstall.staleAfter else { return nil }
+                let hidden = edits.appendingPathComponent("\(removingPrefix)\(UUID().uuidString)", isDirectory: true)
+                return (try? files.moveItem(at: entry, to: hidden)) != nil ? hidden : nil
             }
+            if let gone { delete(gone) }
         }
         SoundInstall.whileTheFolderIsUntouched { Made.removeEditsFolderIfEmpty(in: sounds) }
     }

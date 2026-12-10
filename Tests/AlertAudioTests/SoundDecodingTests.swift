@@ -41,6 +41,34 @@ final class SoundDecodingTests: XCTestCase {
         }
     }
 
+    func testAFileThatIsOpenedIsReadAsItWasEvenIfItsNameIsTakenAwayAndGivenToAnother() throws {
+        let url = try TestAudio.write(file("a.wav"), seconds: 0.2, rate: 8_000, amplitude: 0.5)
+        let opened = try SoundDecoding.open(url)
+        try FileManager.default.moveItem(at: url, to: file(".set-aside.wav"))
+        try TestAudio.write(url, seconds: 0.6, rate: 8_000, amplitude: 0.5)
+        let samples = try SoundDecoding.samples(of: opened, maximumSeconds: 30)
+        XCTAssertEqual(Double(samples.frameCount), 0.2 * 48_000, accuracy: 64, "the sound that was opened, and not the one with its name")
+        try FileManager.default.removeItem(at: file(".set-aside.wav"))
+        XCTAssertEqual(Double(try SoundDecoding.samples(of: url, maximumSeconds: 30).frameCount), 0.6 * 48_000, accuracy: 64)
+    }
+
+    func testOpeningAFileReadsNoneOfItAndRefusesOneThatIsNotAudioInTheWordsReadingDoes() throws {
+        let junk = file("junk.wav")
+        try Data("this is not audio".utf8).write(to: junk)
+        XCTAssertThrowsError(try SoundDecoding.open(junk)) {
+            guard case .unreadable? = $0 as? SoundDecoding.Failure else { return XCTFail("\($0)") }
+        }
+        XCTAssertThrowsError(try SoundDecoding.open(file("missing.wav"))) {
+            guard case .unreadable? = $0 as? SoundDecoding.Failure else { return XCTFail("\($0)") }
+        }
+        // The limits are of what is read, and are said by the read.
+        let long = try TestAudio.write(file("long.wav"), seconds: 31, rate: 8_000)
+        XCTAssertNoThrow(try SoundDecoding.open(long))
+        XCTAssertThrowsError(try SoundDecoding.decode(try SoundDecoding.open(long), maximumSeconds: 30)) {
+            XCTAssertEqual($0 as? SoundDecoding.Failure, .tooLong(seconds: 31))
+        }
+    }
+
     func testAFileOverTheLimitIsRefusedWithItsOwnLengthBeforeAnyOfItIsRead() throws {
         let url = try TestAudio.write(file("long.wav"), seconds: 31, rate: 8_000)
         XCTAssertThrowsError(try SoundDecoding.decode(url, maximumSeconds: 30)) {

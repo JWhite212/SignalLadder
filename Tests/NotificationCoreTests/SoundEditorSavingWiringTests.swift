@@ -240,7 +240,11 @@ final class SoundEditorSavingWiringTests: XCTestCase {
 
     func testAnotherSoundIsNotOpenedOverEditsThatAreNotSavedWithoutAsking() throws {
         let show = try body(of: "func show(sound name: String, ruleGainDB: Double, saved: @escaping (String) -> Void) {", in: try controller())
-        XCTAssertTrue(show.contains("if isOpen, model?.hasUnsavedEdits == true {"))
+        XCTAssertTrue(show.contains("guard isOpen else { return replace(with: name, ruleGainDB: ruleGainDB, saved: saved) }"))
+        XCTAssertTrue(show.contains("switch SoundCloseQuestion.step(hasUnsavedEdits: model?.hasUnsavedEdits == true, isSaving: model?.isSaving == true) {"),
+                      "the question closing the window asks, so that a show during a save waits as closing does")
+        let wait = try XCTUnwrap(show.range(of: "case .wait:"), "a save under way is a case of its own")
+        XCTAssertFalse(show[wait.upperBound...].contains("replace(with:"), "and it replaces nothing")
         XCTAssertLessThan(try position(of: "askAboutUnsavedEdits {", in: show), try position(of: "self?.replace(with:", in: show),
                           "the replacing is the answer's")
     }

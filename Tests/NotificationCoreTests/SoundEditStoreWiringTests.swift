@@ -9,9 +9,11 @@ import XCTest
 final class SoundEditStoreWiringTests: XCTestCase {
     func testThePlayerReadsEverySoundThroughTheDecodingTheEditorUses() throws {
         let player = try packageCode("Sources/AlertAudio/AlertPlayer.swift")
-        let load = try body(of: "private func load(_ url: URL, as name: String) throws -> (buffer: AVAudioPCMBuffer, peak: Float) {",
+        let load = try body(of: "private func load(_ file: AVAudioFile, from url: URL, as name: String) throws -> (buffer: AVAudioPCMBuffer, peak: Float) {",
                             in: player)
-        XCTAssertTrue(load.contains("try SoundDecoding.decode(url, maximumSeconds: Self.maximumSeconds)"))
+        XCTAssertTrue(load.contains("let converted = try decode(file)"))
+        XCTAssertTrue(player.contains("{ try SoundDecoding.decode($0, maximumSeconds: AlertPlayer.maximumSeconds) }"), "which is the decoding's")
+        XCTAssertTrue(player.contains("return try SoundDecoding.open(url)"), "and so is the opening")
         XCTAssertEqual(count("AVAudioFile(forReading", in: player), 0, "the player opens no file of its own")
         XCTAssertEqual(count("AVAudioConverter(", in: player), 0, "and converts nothing of its own")
         XCTAssertTrue(player.contains("static let format = SoundDecoding.format"), "its graph is connected to the format the editor edits in")
@@ -21,9 +23,34 @@ final class SoundEditStoreWiringTests: XCTestCase {
         XCTAssertEqual(count("AVAudioFile(forReading", in: editor), 0)
     }
 
+    func testAnAlertAndTheEditorFindAndOpenASoundUnderTheFolderLockAndReadItAfterIt() throws {
+        let player = try packageCode("Sources/AlertAudio/AlertPlayer.swift")
+        let resolve = try body(of: "func resolve(_ name: String, ruleGainDB: Double) throws -> ResolvedSound {", in: player)
+        let lock = try position(of: "SoundInstall.whileTheFolderIsUntouched {", in: resolve)
+        let after = try position(of: "let buffer: AVAudioPCMBuffer", in: resolve)
+        let locked = String(resolve[lock..<after])
+        XCTAssertTrue(locked.contains("library.url(for: name)"), "the lookup")
+        XCTAssertTrue(locked.contains("try open(url, as: displayName)"), "and the opening of the file")
+        for read in ["load(", "decode(", "peak(", "AVAudioPCMBuffer("] {
+            XCTAssertFalse(locked.contains(read), "\(read) is not done under the lock")
+        }
+        XCTAssertTrue(resolve[after...].contains("try load(file, from: url, as: displayName)"), "the read is after it")
+
+        let store = try packageCode("Sources/AlertAudio/SoundEditStore.swift")
+        let open = try body(of: "public func open(_ name: String) -> Result<Opened, SoundOpenFailure> {", in: store)
+        XCTAssertLessThan(try position(of: "SoundInstall.whileTheFolderIsUntouched({ lookUpAndOpen(name) })", in: open),
+                          try position(of: "held.handle.readToEnd()", in: open), "the read of the bytes is after the lock")
+        let lookUp = try body(of: "private func lookUpAndOpen(_ name: String) -> Result<Held, SoundOpenFailure> {", in: store)
+        XCTAssertTrue(lookUp.contains("library.url(for: name)") && lookUp.contains("FileHandle(forReadingFrom: file)")
+                      && lookUp.contains("SoundDecoding.open(file)"))
+        for read in ["readToEnd", "Data(contentsOf", "SoundDecoding.decode", "SoundDecoding.samples"] {
+            XCTAssertFalse(lookUp.contains(read), "\(read) is not done under the lock")
+        }
+    }
+
     func testTheWordsOfThePlayersFailuresAreMadeFromTheDecodingsFailuresAndNotChanged() throws {
         let player = try packageCode("Sources/AlertAudio/AlertPlayer.swift")
-        let load = try body(of: "private func load(_ url: URL, as name: String) throws -> (buffer: AVAudioPCMBuffer, peak: Float) {",
+        let load = try body(of: "private func load(_ file: AVAudioFile, from url: URL, as name: String) throws -> (buffer: AVAudioPCMBuffer, peak: Float) {",
                             in: player)
         XCTAssertTrue(load.contains("catch SoundDecoding.Failure.tooLong {"))
         XCTAssertTrue(load.contains("throw Failure.tooLong(name)"))
@@ -35,7 +62,9 @@ final class SoundEditStoreWiringTests: XCTestCase {
         let store = try packageCode("Sources/AlertAudio/SoundEditStore.swift")
         XCTAssertEqual(count("installer.install(stagedSound, as: name, replacing: replacing)", in: store), 1)
         XCTAssertEqual(count("installer.move = move", in: store), 1, "the seam a test makes fail is the one the rename goes through")
-        XCTAssertEqual(count(".moveItem(", in: store), 1, "only the seam's own default: no sound is set aside, named or put back here")
+        XCTAssertEqual(count(".moveItem(", in: store), 2,
+                       "the seam's own default and the sweep's move of the edits of a sound that has gone out of sight: no sound is set aside, named or put back here")
+        XCTAssertEqual(count("files.moveItem(at: entry, to: hidden)", in: store), 1, "and that one is of an entry of `.edits`, under a name the sweep deletes")
         XCTAssertEqual(count("try move(staged, target)", in: store), 1, "and the recipe goes in through the seam too")
         XCTAssertEqual(count("recoverSetAsideSounds()", in: store), 1)
     }
