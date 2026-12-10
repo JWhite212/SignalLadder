@@ -25,4 +25,17 @@ final class SoundInstallWiringTests: XCTestCase {
         XCTAssertEqual(count("asideName(for: old.lastPathComponent", in: installer), 2, "asked of every sound, then set aside")
         XCTAssertEqual(count("public func recoverSetAsideSounds() -> [String] {", in: installer), 1)
     }
+
+    func testASoundDoneWithIsDeletedWhereItIsJudgedAndNotAfterTheLockIsLetGo() throws {
+        let installer = try packageCode("Sources/AlertAudio/SoundInstall.swift")
+        XCTAssertEqual(count("toDelete", in: installer), 0, "nothing is kept to be deleted once the lock is let go")
+        XCTAssertEqual(count("remove(aside.hidden)", in: installer), 1, "a set-aside sound of a replace that was finished, as recovery judges it")
+        XCTAssertEqual(count("remove(staged)", in: installer), 1, "a staged copy of one that was not")
+        XCTAssertEqual(count("for pair in aside { remove(pair.hidden) }", in: installer), 1, "the sounds a replace has just set aside")
+        let install = try body(of: "public func install(_ staged: URL, as name: String, replacing: Bool) -> Result<String, SoundImport.Refusal> {",
+                               in: installer)
+        XCTAssertFalse(install.contains("remove("), "and so none of it is made by the caller of the lock")
+        let recover = try body(of: "public func recoverSetAsideSounds() -> [String] {", in: installer)
+        XCTAssertEqual(trimmed(recover), "Self.whileTheFolderIsUntouched { recoverWhileUntouched() }")
+    }
 }

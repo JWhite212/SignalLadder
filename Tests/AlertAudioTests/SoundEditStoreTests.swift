@@ -812,6 +812,21 @@ final class SoundEditStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: edits.path), "and nothing is left, not even the folder of them")
     }
 
+    func testTheFolderOfEditsIsRemovedWhenNothingIsInItAndNotWhenASaveHasPutSomethingThereSinceItWasLookedAt() throws {
+        try FileManager.default.createDirectory(at: edits, withIntermediateDirectories: true)
+        SoundEditStore.removeEditsFolderIfEmpty(in: custom)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: edits.path), "nothing in it, so it goes")
+
+        try FileManager.default.createDirectory(at: edits, withIntermediateDirectories: true)
+        let arrived = edits.appendingPathComponent("Alarm.edit", isDirectory: true)
+        SoundEditStore.removeEditsFolderIfEmpty(in: custom) {
+            try? FileManager.default.createDirectory(at: arrived, withIntermediateDirectories: true)
+            try? Data("recipe".utf8).write(to: arrived.appendingPathComponent("recipe.json"))
+        }
+        XCTAssertEqual(listing(edits), ["Alarm.edit"], "a sidecar a save made in the moment between is not taken with it")
+        XCTAssertEqual(listing(arrived), ["recipe.json"])
+    }
+
     func testEditsAStoppedSweepMovedOutOfSightAreDeletedByTheNextSweepWhateverTheirAge() throws {
         // As a sweep that was stopped after the rename leaves them, with a sound's edits beside, which are not touched.
         try tone("custom/Alarm.wav")

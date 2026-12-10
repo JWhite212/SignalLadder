@@ -507,8 +507,9 @@ public final class AlertPlayer {
     func resolve(_ name: String, ruleGainDB: Double) throws -> ResolvedSound {
         // The sound is looked up, and its file opened, while nothing is renaming in the folder. A save that
         // replaces a sound sets it aside and gives the new one its name, and between those two renames nothing
-        // has the name: an alert that looked then would find no sound. What it waits for is the renames, which
-        // are all anything else holds this for (`SoundInstall.whileTheFolderIsUntouched`). The file is opened
+        // has the name: an alert that looked then would find no sound. What it waits for is the renames and the
+        // unlinks of the sounds a replace set aside, which are all anything else holds this for, with the look at
+        // the folder and the sweep's moving a sidecar aside (`SoundInstall.whileTheFolderIsUntouched`). The file is opened
         // inside, so that it is not renamed away between the lookup and the open, and is read outside: an open
         // file is not lost when its name is taken, and a long sound is not read while a save waits to rename.
         // A sound already decoded is not opened.
