@@ -23,9 +23,10 @@ import NotificationCore
 ///
 /// Nothing here is the main actor's. Opening decodes a whole file and saving renders and writes
 /// one, and the editor calls them from a task of its own; only the giving of a name is a few
-/// renames in one folder, and those are held against the rules' recovery of a stopped replace, which
-/// runs on the main actor, and against the sweep of edits (`SoundInstall.whileTheFolderIsUntouched`).
-/// Opening looks the sound up and opens its file under the same lock, and reads it after.
+/// renames in one folder, with the deletes of the sounds it set aside, and those are held against the rules'
+/// recovery of a stopped replace, which runs on the main actor, and against the sweep of edits
+/// (`SoundInstall.whileTheFolderIsUntouched`). Opening looks the sound up and opens its file under the same
+/// lock, and reads it after. The lock is not held to read, render or write a sound, nor to delete a swept sidecar.
 public struct SoundEditStore {
     public let library: SoundLibrary
     /// Called once the sound's file is open and the folder's lock is let go, before any of it is read. A test
@@ -345,7 +346,7 @@ public struct SoundEditStore {
         guard keepRecipe(stagedRecipe, in: sidecar, source: recipe.source.name) else {
             try? files.removeItem(at: stagedRecipe)
             try? files.removeItem(at: sidecar)
-            Made.removeEditsFolderIfEmpty(in: folder)
+            SoundEditStore.removeEditsFolderIfEmpty(in: folder)
             return .success(.savedWithoutEdits(name))
         }
         return .success(.saved(name))
@@ -432,15 +433,8 @@ public struct SoundEditStore {
             let files = FileManager.default
             if let source { try? files.removeItem(at: source) }
             if sidecar { try? files.removeItem(at: folder) }
-            if editsFolder { Self.removeEditsFolderIfEmpty(in: sounds) }
+            if editsFolder { SoundEditStore.removeEditsFolderIfEmpty(in: sounds) }
             self = Made()
-        }
-
-        static func removeEditsFolderIfEmpty(in sounds: URL) {
-            let edits = sounds.appendingPathComponent(SoundEditStore.editsFolderName, isDirectory: true)
-            if let left = try? FileManager.default.contentsOfDirectory(atPath: edits.path), left.isEmpty {
-                try? FileManager.default.removeItem(at: edits)
-            }
         }
     }
 
@@ -535,7 +529,9 @@ public struct SoundEditStore {
         // that is being replaced, and so for a moment has no file of its name, is not taken for one that has
         // gone, and an alert, which waits for the same lock to find its sound, waits for one folder looked at
         // and not for every folder in the sweep. Only judged and moved out of sight there: the edits hold a copy
-        // of the source, which may be large, and deleting it is done after the lock is let go.
+        // of the source, which may be large, and deleting it is done after the lock is let go. Unlike a set-aside sound,
+        // the moved folder is never judged again by what it holds, and no save puts anything under its name, so
+        // its being there a while longer changes nothing a later look decides.
         for entry in entries {
             // What an earlier sweep moved and was stopped before it deleted, which nothing else will take.
             if entry.lastPathComponent.hasPrefix(removingPrefix) {
@@ -554,7 +550,17 @@ public struct SoundEditStore {
             }
             if let gone { delete(gone) }
         }
-        SoundInstall.whileTheFolderIsUntouched { Made.removeEditsFolderIfEmpty(in: sounds) }
+        SoundInstall.whileTheFolderIsUntouched { SoundEditStore.removeEditsFolderIfEmpty(in: sounds) }
+    }
+
+    /// Removes the folder of edits when nothing is in it. Asked of the folder itself and not of a look at it: a save that
+    /// puts a sidecar there between a look and a removal would lose it, and `rmdir` refuses a folder that has anything
+    /// in it, whenever it is asked. `beforeRemoving` is called just before; a test puts an entry there from it.
+    static func removeEditsFolderIfEmpty(in sounds: URL, beforeRemoving: () -> Void = {}) {
+        let edits = sounds.appendingPathComponent(editsFolderName, isDirectory: true)
+        beforeRemoving()
+        // Fails, and leaves the folder and what is in it, when anything is in it: no look at the folder comes before it.
+        _ = rmdir(edits.path)
     }
 
     private static func newestChange(in folder: URL) -> Date? {

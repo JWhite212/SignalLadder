@@ -104,6 +104,16 @@ final class SoundEditStoreWiringTests: XCTestCase {
         XCTAssertEqual(count("SoundInstall.removeStaleStagedCopies(in: folder)", in: store), 1)
     }
 
+    func testTheFolderOfEditsIsRemovedByAskingTheFolderToGoAndNotByLookingAtItFirst() throws {
+        let store = try packageCode("Sources/AlertAudio/SoundEditStore.swift")
+        let removal = try body(of: "static func removeEditsFolderIfEmpty(in sounds: URL, beforeRemoving: () -> Void = {}) {", in: store)
+        XCTAssertTrue(removal.contains("_ = rmdir(edits.path)"), "which fails for a folder that has anything in it, whenever it is asked")
+        for look in ["contentsOfDirectory", "removeItem"] {
+            XCTAssertFalse(removal.contains(look), "\(look): a sidecar made between a look and a removal would go with the folder")
+        }
+        XCTAssertEqual(count("removeEditsFolderIfEmpty(in:", in: store), 3, "the three places that ask")
+    }
+
     func testNoWordTheWindowShowsIsWrittenInTheStore() throws {
         let store = try packageCode("Sources/AlertAudio/SoundEditStore.swift")
         for words in ["could not be added", "The sound could not", "Add Sound"] {
