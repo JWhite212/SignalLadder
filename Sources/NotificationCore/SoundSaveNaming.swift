@@ -62,7 +62,7 @@ public enum SoundSaveNaming {
     /// again counts up and does not pile numbers on. A number is a counter only when
     /// it is one to three digits after a space, so "Alarm 2024" becomes "Alarm 2024 2".
     public static func suggestedName(for source: String, ownSounds: Set<String>, macOSSounds: Set<String>) -> String {
-        let taken = Set((ownSounds.union(macOSSounds)).map { $0.lowercased() })
+        let taken = ownSounds.union(macOSSounds)
         let name = source.trimmingCharacters(in: .whitespacesAndNewlines)
         var base = name
         var number = 2
@@ -77,18 +77,43 @@ public enum SoundSaveNaming {
         }
         if base.isEmpty { base = SoundEditorText.untitledSoundName }
         while true {
-            let suffix = " \(number)"
-            // Cut so that the number fits, in characters and in bytes, whole letters at a time, and not
-            // at a space, which would leave two. A letter that is itself too many bytes is cut away
-            // with the rest, and the name that is left is the plain one.
-            var head = String(base.prefix(longestName - suffix.count))
-            while !head.isEmpty, fileNameBytes(of: head + suffix) > longestNameBytes { head.removeLast() }
-            head = head.trimmingCharacters(in: .whitespaces)
-            if head.isEmpty { head = SoundEditorText.untitledSoundName }
-            let candidate = head + suffix
-            if !taken.contains(candidate.lowercased()) { return candidate }
+            let candidate = fitted(base, tail: " \(number)")
+            if spelling(of: candidate, in: taken) == nil { return candidate }
             number += 1
         }
+    }
+
+    /// The name offered for a sound that is made and not edited, which has no source to take its name from: the base
+    /// name for a rule's first alert, "<base> repeat" for its repeat and "<base> final" for its last step (the words
+    /// are `PulseDesignText.tierWord`), so that a sound made for a later step says which step it is for. When that is
+    /// taken it is given the next number that is free: "Pulse repeat 2". It is never a macOS sound's name and never one
+    /// the user has, in any letter case, and it is cut to the same limits a name is held to, in characters and in
+    /// the bytes the folder stores, by the same cut the suggestion for an edited sound is, whole letters at a time.
+    /// The base is what is cut, so that the word and the number it ends with are kept.
+    ///
+    /// A name that is blank is "Sound". A base with a character no name may have is not cleaned: the verdict says so.
+    public static func suggestedName(forMadeSound base: String, role: AlertEditing.Role, ownSounds: Set<String>,
+                                     macOSSounds: Set<String>) -> String {
+        let taken = ownSounds.union(macOSSounds)
+        let name = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        let word = PulseDesignText.tierWord(for: role).map { " " + $0 } ?? ""
+        var number = 1
+        while true {
+            let candidate = fitted(name, tail: word + (number == 1 ? "" : " \(number)"))
+            if spelling(of: candidate, in: taken) == nil { return candidate }
+            number += 1
+        }
+    }
+
+    /// `base` with `tail` after it, as a name that holds to the limits: the base is cut so that the tail fits, in
+    /// characters and in bytes, whole letters at a time, and not at a space, which would leave two. A letter that is
+    /// itself too many bytes is cut away with the rest, and the name that is left is the plain one.
+    private static func fitted(_ base: String, tail: String) -> String {
+        var head = String(base.prefix(longestName - tail.count))
+        while !head.isEmpty, fileNameBytes(of: head + tail) > longestNameBytes { head.removeLast() }
+        head = head.trimmingCharacters(in: .whitespaces)
+        if head.isEmpty { head = SoundEditorText.untitledSoundName }
+        return head + tail
     }
 
     /// What saving under `typed` would do. A macOS name is refused even when the
@@ -118,7 +143,9 @@ public enum SoundSaveNaming {
 
     /// The spelling `names` has of `name`. Two sounds can differ only by case on a volume that tells
     /// case apart, and a set has no order, so the first of them in order is the one given: the same
-    /// whatever the set holds them in.
+    /// whatever the set holds them in. The names offered are judged free by this too, so that a name
+    /// offered is never one the verdict calls taken: "ß" and "SS" are one name here, though their
+    /// lowercased forms differ.
     private static func spelling(of name: String, in names: Set<String>) -> String? {
         names.filter { $0.caseInsensitiveCompare(name) == .orderedSame }.min()
     }
