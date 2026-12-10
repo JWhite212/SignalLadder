@@ -17,8 +17,9 @@ import NotificationCore
 /// this makes.
 ///
 /// The folder's lock is not taken here. A stopped replace is finished by `SoundInstall`, which takes it for that,
-/// and so does the giving of the name; the sweep of what a crash left takes it for each judgement it makes; and
-/// the sample writing and the check, which are slow, are made while nothing is held, as saving's are.
+/// and so does the giving of the name. The sweep of the edits of sounds that have gone takes it for each judgement
+/// it makes, and the sweep of staged files a crash left takes none: it goes by a file's age alone. The sample
+/// writing and the check, which are slow, are made while nothing is held, as saving's are.
 ///
 /// Nothing here is the main actor's: it writes and decodes a whole sound, and is called from a task of its own.
 /// The player holds no sound of a name that is new, so there is nothing for it to forget afterwards.
@@ -38,8 +39,8 @@ public struct SoundMaker {
     ///
     /// Refused, with the folder as it was, when the name cannot be a saved sound's, when macOS has a sound of it,
     /// when the user has one of it in any letter case, when the samples cannot be heard (silent, or holding a sample
-    /// that is not a finite number) or are more than 30 seconds, and when anything cannot be written or moved. A sound that a stopped replace set aside is put back first, so
-    /// that it is asked about as the sound it is.
+    /// that is not a finite number) or are more than 30 seconds, and when anything cannot be written or moved. A
+    /// sound that a stopped replace set aside is put back first, so that it is asked about as the sound it is.
     public func make(samples: SampleBuffer, as name: String) -> Result<String, SoundSaveFailure> {
         guard SoundInstall.isSafeToSave(name: name) else { return .failure(.badName) }
         // Nothing to hear, and nothing the writer is asked to make a file of.
@@ -47,6 +48,9 @@ public struct SoundMaker {
         // The check below takes the loudest sample with `max`, which passes over a NaN, so a stray one among samples
         // that can be heard would be kept in a sound that pages someone. Any buffer may be handed in, so it is held here.
         guard samples.channels.allSatisfy({ $0.allSatisfy(\.isFinite) }) else { return .failure(.silent) }
+        // The check below refuses a sound of more than 30 seconds too, but only once all of it has been written to
+        // the staged file. Asked here, nothing over the limit is written at all.
+        guard samples.frameCount <= SoundChecks.Limits.longestFrames else { return .failure(.tooLong) }
 
         var installer = SoundInstall(library: library)
         installer.move = move

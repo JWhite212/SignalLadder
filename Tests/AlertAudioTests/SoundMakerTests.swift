@@ -161,7 +161,12 @@ final class SoundMakerTests: XCTestCase {
 
         let long = SampleBuffer(channels: Array(repeating: (0..<(30 * 48_000 + 4_800)).map { 0.5 * sin(Float($0) * 0.1) }, count: 2))!
         XCTAssertEqual(maker.make(samples: long, as: "Long"), .failure(.tooLong))
-        XCTAssertEqual(listing(), [], "staged, found too long by the same check, and removed")
+        XCTAssertEqual(listing(), [], "refused for its length before anything is staged")
+        // Asked before anything is written: the folder is not so much as made for a sound that is too long.
+        try FileManager.default.removeItem(at: custom)
+        XCTAssertEqual(maker.make(samples: long, as: "Long"), .failure(.tooLong))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: custom.path), "nothing of a sound over the limit is written")
+        try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
 
         let exactly = SampleBuffer(channels: Array(repeating: (0..<(30 * 48_000)).map { 0.5 * sin(Float($0) * 0.1) }, count: 2))!
         XCTAssertEqual(maker.make(samples: exactly, as: "Thirty"), .success("Thirty"), "thirty seconds is the limit and is allowed")
