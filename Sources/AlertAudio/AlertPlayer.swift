@@ -218,7 +218,10 @@ public final class AlertPlayer {
 
         func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
             AlertPlayer.onMain { self.onFinish?(utterance) }
-            AlertPlayer.onMain { self.end(utterance) }
+            // Behind every buffer already on its way to the main actor, wherever this was called from: `onMain` runs
+            // at once on the main thread, and a count of what an utterance gave, read ahead of its last buffers,
+            // would be too low.
+            AlertPlayer.onMainATurnLater { self.end(utterance) }
         }
 
         func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
@@ -253,6 +256,13 @@ public final class AlertPlayer {
     var speechStallTimeout: TimeInterval = 15
     /// Counted, so a test can tell a line that was written a second time (see `startSpeech`).
     private(set) var linesWrittenAgain = 0
+    /// How much of a line the delegate may end it on and it still be taken as a line that a stop landed on: under
+    /// this much audio nothing was heard, with any voice, so writing it again cannot say a line twice. The fault is
+    /// one frame (0.05 ms of Daniel), and the shortest lines tried give 0.4 s and more.
+    static let tooShortToHear: TimeInterval = 0.005
+    /// How many times the calibrator has been stopped. A measurement notes it when it is written, and one that ends
+    /// after a later stop is not believed (see `measure`).
+    private(set) var calibratorStops = 0
     /// The alert whose speech last ended, so a test can wait for it.
     private(set) var lastSpeechEnded: Int?
     /// Called with every spoken alert's latency, for tests.
@@ -898,6 +908,13 @@ public final class AlertPlayer {
         return made
     }
 
+    /// Stops the calibrator, as a measurement that did not finish in time does, and counts the stop: no measurement
+    /// written before it is believed.
+    func stopCalibrator() {
+        calibratorStops += 1
+        calibrator?.stopSpeaking(at: .immediate)
+    }
+
     /// Takes the speaker for a new utterance and returns its token.
     private func occupySpeaker() -> Int {
         lastOccupant += 1
@@ -988,14 +1005,16 @@ public final class AlertPlayer {
         // 40 lines written at once after a stop of an utterance under about
         // 20 ms old). Such a line gets one buffer of one frame and the
         // delegate's word that it is over, and nothing more, so the alert
-        // would be silent. A line the delegate ends on under two buffers is
-        // therefore written again, once, while it is still the speaker's:
-        // written again it was whole 14 times of 14. A line that a newer
-        // alert cut off is no longer the speaker's and is left ended.
+        // would be silent. A line the delegate ends on with less audio than
+        // can be heard is therefore written again, once, while it is still
+        // the speaker's: written again it was whole 14 times of 14. It goes
+        // by how much audio came and not by how many buffers, so a voice that
+        // gave a whole line as one buffer would not be said twice. A line that
+        // a newer alert cut off is no longer the speaker's and is left ended.
         func say(_ utterance: AVSpeechUtterance, again: Bool) {
-            var buffers = 0
+            var heard: TimeInterval = 0
             Self.speechEnd.wait(for: utterance) { [weak self] in
-                guard !again, buffers < 2, !ended.isSet, let self, self.speakerOccupant == occupant else {
+                guard !again, heard < Self.tooShortToHear, !ended.isSet, let self, self.speakerOccupant == occupant else {
                     finish()
                     return
                 }
@@ -1011,7 +1030,7 @@ public final class AlertPlayer {
                         finish()
                         return
                     }
-                    buffers += 1
+                    heard += Double(pcm.frameLength) / pcm.format.sampleRate
                     // Once the part has ended — by the watchdog, the synthesizer
                     // having been told to stop — nothing more of it is heard,
                     // even while its alert's sound plays on.
@@ -1063,10 +1082,20 @@ public final class AlertPlayer {
         return try await withCheckedThrowingContinuation { continuation in
             let done = Flag()
             var tally = CalibrationTally()
+            let stops = calibratorStops
             // The end of the utterance, once: a last empty buffer or the delegate's word, whichever this macOS gives
             // (see `renderWord`). Waiting on the empty buffer alone, no voice was ever measured on macOS 27.3.
             let finish = { [weak self] in
                 guard done.set() else { return }
+                // A stop of the calibrator ends what was written to it, in no set way (macOS 27.3, measured
+                // 2026-12-11, three queued and a stop 50 ms in: Daniel ended the first two after one buffer each and
+                // spoke the third whole, Eddy cut the first and third and spoke the second whole, and none was told
+                // as cancelled). So what a measurement written before a stop heard is not the voice: it is given up
+                // as the one that hung is, and the voice is neither measured by it nor marked unplayable.
+                if let self, self.calibratorStops != stops {
+                    continuation.resume(throwing: Failure.calibrationTimedOut(id))
+                    return
+                }
                 tally.add(flushed: converter.flush())
                 if tally.isPlayable {
                     continuation.resume(returning: tally.peak)
@@ -1092,7 +1121,7 @@ public final class AlertPlayer {
                 MainActor.assumeIsolated {
                     Self.speechEnd.forget(utterance)
                     guard done.set() else { return }
-                    self?.calibrator?.stopSpeaking(at: .immediate)
+                    self?.stopCalibrator()
                     continuation.resume(throwing: Failure.calibrationTimedOut(id))
                 }
             }
@@ -1264,6 +1293,11 @@ public final class AlertPlayer {
         } else {
             DispatchQueue.main.async { work() }
         }
+    }
+
+    /// On the main actor and never at once, even from the main thread: behind whatever is already waiting there.
+    nonisolated private static func onMainATurnLater(_ work: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.async { work() }
     }
 
     // MARK: - Offline rendering, for tests

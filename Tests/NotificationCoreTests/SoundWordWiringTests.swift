@@ -150,13 +150,17 @@ final class SoundWordWiringTests: XCTestCase {
             XCTAssertEqual(count("finish()", in: spoken), 1, "the empty buffer")
             XCTAssertEqual(count("Self.speechEnd.wait(for: utterance, finish)", in: spoken), 1, "and the delegate, for its own utterance")
         }
-        // An alert's line: the empty buffer ends it, and so does the delegate, unless the delegate ends it on under
-        // two buffers while it is still the speaker's. Then a stop landed on it, and it is written again, once.
+        // An alert's line: the empty buffer ends it, and so does the delegate, unless the delegate ends it on less
+        // audio than can be heard while it is still the speaker's. Then a stop landed on it, and it is written
+        // again, once. By how much audio, never by how many buffers: a whole line can come as one.
         let say = try body(of: "func say(_ utterance: AVSpeechUtterance, again: Bool) {", in: alert)
         XCTAssertEqual(count("finish()", in: say), 2, "the empty buffer and the delegate")
         XCTAssertTrue(say.contains("Self.speechEnd.wait(for: utterance) { [weak self] in"))
-        XCTAssertTrue(say.contains("guard !again, buffers < 2, !ended.isSet, let self, self.speakerOccupant == occupant else {"),
+        XCTAssertTrue(say.contains("guard !again, heard < Self.tooShortToHear, !ended.isSet, let self, self.speakerOccupant == occupant else {"),
                       "once only, and never a line a newer alert cut off")
+        XCTAssertEqual(count("heard += Double(pcm.frameLength) / pcm.format.sampleRate", in: say), 1)
+        XCTAssertFalse(alert.contains("buffers"), "no count of buffers decides it")
+        XCTAssertTrue(player.contains("static let tooShortToHear: TimeInterval = 0.005"))
         XCTAssertEqual(count("say(written, again: true)", in: say), 1)
         XCTAssertEqual(count("say(", in: alert), 3, "declared, begun, and written again")
         XCTAssertTrue(alert.contains("say(written, again: false)"))
@@ -166,10 +170,29 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertEqual(count("ended.set()", in: alert), 2, "the end and the watchdog, behind the one flag")
         XCTAssertEqual(count("self.endSpeech(for: play)", in: alert), 2)
         XCTAssertEqual(count("done.set()", in: measure), 2)
-        XCTAssertEqual(count("continuation.resume(", in: measure), 3)
+        XCTAssertEqual(count("continuation.resume(", in: measure), 4)
+        // A measurement written before a stop of the calibrator is given up, whichever way it ends, ahead of
+        // anything it heard being read: it neither measures the voice nor marks it unplayable.
+        XCTAssertTrue(measure.contains("let stops = calibratorStops"))
+        let believed = try XCTUnwrap(measure.range(of: "if let self, self.calibratorStops != stops {"))
+        let marked = try XCTUnwrap(measure.range(of: "self?.unplayableVoices.insert(id)"))
+        let read = try XCTUnwrap(measure.range(of: "tally.add(flushed: converter.flush())"))
+        XCTAssertLessThan(believed.lowerBound, read.lowerBound)
+        XCTAssertLessThan(believed.lowerBound, marked.lowerBound)
+        XCTAssertEqual(count("continuation.resume(throwing: Failure.calibrationTimedOut(id))", in: measure), 2)
+        XCTAssertEqual(count("self?.stopCalibrator()", in: measure), 1)
+        XCTAssertEqual(count("stopSpeaking(at: .immediate)", in: measure), 0, "the calibrator is stopped in one place, which counts it")
+        let stop = try body(of: "func stopCalibrator() {", in: player)
+        XCTAssertTrue(stop.contains("calibratorStops += 1"))
+        XCTAssertEqual(count("calibrator?.stopSpeaking(at: .immediate)", in: player), 1)
         XCTAssertEqual(count("Self.speechEnd.forget(utterance)", in: measure), 1, "given up, it is no longer waited on")
         XCTAssertTrue(player.contains("let finish = waits.first { $0.utterance === utterance }?.finish"), "only its own utterance ends it")
-        XCTAssertTrue(player.contains("AlertPlayer.onMain { self.end(utterance) }"))
+        XCTAssertTrue(player.contains("AlertPlayer.onMainATurnLater { self.end(utterance) }"),
+                      "always a turn later, behind every buffer already on its way")
+        let later = try body(of: "nonisolated private static func onMainATurnLater(_ work: @escaping @MainActor () -> Void) {", in: player)
+        XCTAssertTrue(later.contains("DispatchQueue.main.async { work() }"))
+        XCTAssertFalse(later.contains("isMainThread"))
+        XCTAssertFalse(player.contains("AlertPlayer.onMain { self.end(utterance) }"))
         XCTAssertTrue(player.contains("AlertPlayer.onMain { self.forget(utterance) }"), "one that was cut off is not waited on")
         XCTAssertEqual(count("made.delegate = Self.speechEnd", in: player), 2, "the speaker and the calibrator")
         XCTAssertTrue(player.contains("private static let speechEnd = WordEnd()"), "no synthesizer outlives its delegate")

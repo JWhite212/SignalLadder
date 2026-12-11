@@ -228,6 +228,58 @@ final class SpeechSynthesisTests: XCTestCase {
         }
     }
 
+    /// A line that no stop came near is written once. The other test cannot tell: a line said twice peaks as one
+    /// said once does. No voice is prepared, so no warm-up is cut off, and each line waits for the speaker to be
+    /// free, so nothing is stopped at all. The shortest lines are here because they give the least audio (0.4 s and
+    /// more on macOS 27.3), which is what a line is judged by.
+    func testALineThatNoStopCameNearIsNeverWrittenAgain() async throws {
+        try installed(daniel)
+        try installed(eddy)
+        for voice in [daniel, eddy] {
+            let p = player()
+            for line in ["Microsoft Teams: you were mentioned in All Hands", "A", "1", "No", "Build failed"] {
+                // The voice's measurement, begun by the first line, warms the speaker when it ends: wait that out.
+                // Looked at every few milliseconds, since the other wait looks once a second and there are twenty.
+                let deadline = Date().addingTimeInterval(20)
+                while p.speakerOccupant != 0, Date() < deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+                XCTAssertEqual(p.speakerOccupant, 0, "the speaker is free")
+                try p.speak(line, voiceIdentifier: voice, rate: 0.5, pitchMultiplier: 1, ruleGainDB: 0)
+                let play = p.generation
+                while p.lastSpeechEnded != play, Date() < deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+                XCTAssertEqual(p.lastSpeechEnded, play, "the speech has ended")
+                XCTAssertEqual(p.linesWrittenAgain, 0, "a line of \(line.count) characters was written twice")
+            }
+        }
+    }
+
+    // MARK: - A stop of the calibrator
+
+    /// A measurement that hangs is given up by stopping the calibrator, and the stop also ends whatever else was
+    /// written to it, after a buffer or so and with no word that it was cut off (macOS 27.3, measured 2026-12-11).
+    /// Such a measurement heard next to nothing of a voice that is fine, and marked it unplayable until the app was
+    /// started again. It is given up as the one that hung is, and the voice is measured the next time.
+    func testAMeasurementACalibratorStopEndedMarksNoVoiceUnplayable() async throws {
+        try installed(daniel)
+        let p = player()
+        let id = daniel
+        let cut = Task { try await p.prepareSpeech(voiceIdentifier: id) }
+        while p.calibrationRenders < 1 { await Task.yield() }
+        p.stopCalibrator()
+        do {
+            try await cut.value
+            XCTFail("a measurement written before a stop is not believed")
+        } catch {
+            XCTAssertEqual(error as? AlertPlayer.Failure, .calibrationTimedOut(id))
+        }
+        XCTAssertTrue(p.unplayableVoices.isEmpty, "the voice is fine")
+        XCTAssertNil(p.speechPeaks[id], "and what little was heard is not its level")
+        // Not at once: a stop can land on what is written straight after it (see `startSpeech`).
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await p.prepareSpeech(voiceIdentifier: id)
+        XCTAssertNotNil(p.speechPeaks[id])
+        XCTAssertEqual(p.calibratorStops, 1)
+    }
+
     // MARK: - Test speech yields to alerts
 
     func testTestSpeechIsRefusedWhileAnAlertPlays() throws {
