@@ -7,6 +7,11 @@ import XCTest
 /// worked out here from `PulseDesign.Limits` and not written out, and that each way a make can fail has a sentence of
 /// its own that never points to replacing a sound.
 final class PulseDesignTextTests: XCTestCase {
+    func testTheSecondPitchsLabelSpeaksOnlyOfWhatItsSliderCanDo() {
+        // The slider is drawn only while a second pitch is on, and the switch beside it is what turns it off.
+        XCTAssertFalse(PulseDesignText.secondPitchAccessibilityLabel.contains("Off"))
+    }
+
     private typealias Text = PulseDesignText
     private typealias Limits = PulseDesign.Limits
 

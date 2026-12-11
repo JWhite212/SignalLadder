@@ -239,6 +239,9 @@ final class PulseDesignerModel: ObservableObject {
         isMaking = false
         ownSounds = made.own
         macOSSounds = made.macOS
+        // A name that was not typed and has since been taken is suggested again, so the field is not left on a name
+        // the sheet now says is in use.
+        state.refreshSuggestion(ownSounds: made.own, macOSSounds: made.macOS)
         switch made.result {
         case .success(let given):
             onMade(given)

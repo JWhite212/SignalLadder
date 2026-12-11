@@ -47,7 +47,7 @@ public enum PulseDesignText {
     /// What VoiceOver calls each control. The visible label is short because the value is beside it; these say
     /// what the control is for and in what it is measured.
     public static let pitchAccessibilityLabel = "Pitch of each pulse, in hertz"
-    public static let secondPitchAccessibilityLabel = "Pitch of every other pulse, in hertz. Off keeps one pitch throughout."
+    public static let secondPitchAccessibilityLabel = "Pitch of every other pulse, in hertz"
     public static let pulseLengthAccessibilityLabel = "How long each pulse lasts"
     public static let gapAccessibilityLabel = "How long the silence between two pulses lasts"
     public static let countAccessibilityLabel = "How many pulses there are"

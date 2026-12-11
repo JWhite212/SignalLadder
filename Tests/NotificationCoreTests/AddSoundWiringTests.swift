@@ -9,7 +9,7 @@ final class AddSoundWiringTests: XCTestCase {
     func testTheButtonAndADropAddThroughTheSameFunction() throws {
         let view = try code("AlertEditorView.swift")
         XCTAssertEqual(count("Button(model.isAddingSound ? EditorText.addingSound : EditorText.addSound) { chooseSound() }", in: view), 1)
-        XCTAssertEqual(count(".disabled(model.isAddingSound)", in: view), 1, "a second is not begun while one is being read")
+        XCTAssertEqual(count(".disabled(model.isAddingSound)", in: view), 2, "a second is not begun while one is being read, and nor is a make")
         XCTAssertTrue(try body(of: "private func chooseSound() {", in: view).contains("addSound(file)"))
         XCTAssertEqual(count(".dropDestination(for: URL.self) { files, _ in", in: view), 1)
         XCTAssertEqual(count("addSound(file)", in: view), 2, "the chooser and the drop")

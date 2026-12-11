@@ -189,6 +189,9 @@ struct AlertEditorView: View {
             // Beside Add Sound…, and so only where there is a sound to choose, which is the rule's first alert, its
             // repeat and its last step when each plays a sound.
             Button(PulseDesignText.makeSoundButton) { makeSound() }
+                // An add that is under way names the alert's sound when it is done, as a make does, so one waits for
+                // the other.
+                .disabled(model.isAddingSound)
             // Off when the sound is not found: there is then nothing to open.
             Button(EditorText.editSound) { editSound(name) }
                 .disabled(!AlertEditing.canEditSound(named: name, among: model.availableSounds))

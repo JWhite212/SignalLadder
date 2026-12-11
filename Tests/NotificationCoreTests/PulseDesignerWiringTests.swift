@@ -282,6 +282,20 @@ final class PulseDesignerWiringTests: XCTestCase {
         XCTAssertEqual(count("makeSound()", in: view), 2, "the button and the function, so no other way in")
     }
 
+    func testASoundIsNotMadeWhileOneIsBeingAddedSinceEachNamesTheAlertsSoundWhenItIsDone() throws {
+        let controls = try body(of: "private func soundControls(name: String) -> some View {", in: try editor())
+        XCTAssertTrue(controls.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .contains("Button(PulseDesignText.makeSoundButton) { makeSound() } .disabled(model.isAddingSound)"))
+    }
+
+    func testANameThatWasNotTypedIsSuggestedAgainOnceAMakeHasListedTheSoundsAgain() throws {
+        let make = try body(of: "func make() async -> Bool {", in: try model())
+        let listed = try position(of: "macOSSounds = made.macOS", in: make)
+        let suggested = try position(of: "state.refreshSuggestion(ownSounds: made.own, macOSSounds: made.macOS)", in: make)
+        XCTAssertLessThan(listed, suggested)
+        XCTAssertLessThan(suggested, try position(of: "switch made.result {", in: make), "whether it was made or not")
+    }
+
     func testTheButtonIsAbsentWhereThereIsNoSoundToChooseWhichIsThePanelsTierAndALastStepThatRunsAShortcut() throws {
         let ladder = try code("LadderEditorView.swift")
         XCTAssertEqual(count("AlertEditorView(", in: ladder), 3, "tier 1, the repeat and the last step, and no other")
