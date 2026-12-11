@@ -133,7 +133,8 @@ final class PulseDesignerWiringTests: XCTestCase {
                           "only when the controls say there is something to hear and no render is under way")
         XCTAssertLessThan(try position(of: "guard let gain = rendered.previewGainDB else {", in: play), call)
         XCTAssertLessThan(try position(of: "SoundPreviewPlan.make(", in: play), call)
-        XCTAssertEqual(count("peak", in: model), 0, "the gain is worked out once, with the render, from all of the pattern")
+        XCTAssertEqual(count(".peak", in: model) + count("peak(", in: model), 0,
+                       "the gain is worked out once, with the render, from all of the pattern")
     }
 
     func testAPreviewThatDidNotPlayIsToldAnAlertIsSoundingOnlyWhenOneIsAndOtherwiseThatItCouldNotPlay() throws {
@@ -147,7 +148,8 @@ final class PulseDesignerWiringTests: XCTestCase {
     func testTheModelNamesNoMethodOfThePlayerButTheTestBufferAndTheStopOfAPreviewAndNeverSetsAnAlertOff() throws {
         let model = try model()
         let calls = playerCalls(in: model)
-        XCTAssertEqual(Set(calls), ["testBuffer", "stopTest", "previewFrame"])
+        XCTAssertEqual(Set(calls), ["testBuffer", "stopTest", "previewFrame", "renderWord"])
+        XCTAssertEqual(calls.filter { $0 == "renderWord" }.count, 1, "a word is spoken once, by the player (Task 8)")
         XCTAssertEqual(calls.filter { $0 == "testBuffer" }.count, 1)
         XCTAssertEqual(calls.filter { $0 == "stopTest" }.count, 2, "Stop, and the sheet going away")
         let methods = try methodsOfThePlayer()
@@ -155,7 +157,9 @@ final class PulseDesignerWiringTests: XCTestCase {
             XCTAssertTrue(methods.contains(known), "the scan of the player's methods finds \(known)")
         }
         for name in methods where !["testBuffer", "stopTest"].contains(name) {
-            XCTAssertEqual(count(".\(name)(", in: model), 0, "the model never calls the player's \(name)")
+            if name != "renderWord" {
+                XCTAssertEqual(count(".\(name)(", in: model), 0, "the model never calls the player's \(name)")
+            }
             XCTAssertEqual(count("\(name)(", in: try view()), 0, "the view never calls the player's \(name)")
         }
         for file in ["PulseDesignerModel.swift", "PulseDesignerView.swift"] {
@@ -257,7 +261,8 @@ final class PulseDesignerWiringTests: XCTestCase {
         let view = try view()
         XCTAssertTrue(view.contains(".interactiveDismissDisabled(model.isMaking)"), "no closing over a make that is under way")
         XCTAssertTrue(view.contains(".keyboardShortcut(.cancelAction)"))
-        XCTAssertTrue(view.contains(".keyboardShortcut(.defaultAction)"))
+        XCTAssertTrue(view.contains(".keyboardShortcut(wordHasFocus ? nil : .defaultAction)"),
+                      "Return makes the sound, but for while a word is being typed, when it adds the word")
         XCTAssertTrue(view.contains(".disabled(!controls.canMake)"))
         XCTAssertTrue(view.contains(".disabled(!controls.canPlay)"))
         XCTAssertTrue(view.contains(".disabled(model.isMaking)"), "Cancel waits for a make")

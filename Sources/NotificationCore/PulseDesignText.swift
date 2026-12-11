@@ -113,6 +113,59 @@ public enum PulseDesignText {
         case .pattern: return patternPartName
         case .sound(let name): return name
         case .silence(let seconds): return "Silence, \(duration(seconds))"
+        case .word(let spoken): return "“\(spoken.text)”, spoken by \(spoken.voiceName)"
+        }
+    }
+
+    // MARK: - A spoken word (Task 8)
+
+    /// The field a word is typed in, what it shows while it is empty, and what VoiceOver calls it.
+    public static let wordLabel = "Word"
+    public static let wordPrompt = "A word or a short phrase"
+    public static var wordAccessibilityLabel: String {
+        "A word or short phrase to speak as a part, \(SoundWord.Limits.mostCharacters) characters at most"
+    }
+
+    /// The menu of voices, and the button that speaks the word and adds it.
+    public static let wordVoiceLabel = "Voice"
+    public static let addWord = "Add Word"
+
+    /// Said under the field: what becomes of the word (Ruling 13).
+    public static let wordNote = "The word is spoken once, now, and kept as sound. What you type is not kept, "
+        + "and the sound needs no voice afterwards."
+
+    /// Said while a word is being spoken to be a part. The word is not said back.
+    public static let speakingWord = "Speaking the word…"
+
+    /// Said when the Mac has no voice to speak with.
+    public static let noVoices = "This Mac has no voice installed, so a word cannot be added."
+
+    /// Why what is typed cannot be spoken, said beside the field, or nil when it can be or nothing is typed yet.
+    public static func wordProblem(_ typed: String) -> String? {
+        guard case .failure(.tooManyCharacters) = SoundWord.text(typed) else { return nil }
+        return "A spoken part is \(SoundWord.Limits.mostCharacters) characters at most. A longer line is what a rule’s own speech is for."
+    }
+
+    /// Why a word was not added as a part. The word is not said back, nothing was written, and the list is as it was.
+    public static func wordNotAdded(_ failure: SoundWord.Failure) -> String {
+        switch failure {
+        case .empty:
+            return "Type a word to add."
+        case .tooManyCharacters:
+            return "A spoken part is \(SoundWord.Limits.mostCharacters) characters at most, so the word was not added."
+        case .alertPlaying:
+            return "An alert is playing, so the word was not spoken. Try again when it has finished."
+        case .voiceMissing:
+            return "That voice is no longer installed, so the word was not added. Choose another voice."
+        case .voiceUnplayable:
+            return "That voice’s sound cannot be used here, so the word was not added. Choose another voice."
+        case .timedOut:
+            return "The voice did not finish speaking in time, so the word was not added. Try again."
+        case .tooLong:
+            let text = NumberText.plain(SoundWord.Limits.mostSeconds)
+            return "The word took more than \(text) seconds to say, so it was not added."
+        case .silent:
+            return "The voice said nothing that would be heard, so the word was not added. Try another voice."
         }
     }
 

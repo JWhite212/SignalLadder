@@ -30,6 +30,11 @@ import SwiftUI
 /// that is gone or too long is said so and changes nothing. What was read is kept for as long as the sheet is open,
 /// and nothing is written by a read. The join itself is `SoundJoin`'s, inside the one render.
 ///
+/// **A word that is a part is spoken before it is one** (Task 8, Ruling 13). The player speaks it once, silently, on a
+/// synthesizer of its own, and this holds none; what comes back is trimmed and levelled by `SoundWord` and kept as
+/// samples for as long as the sheet is open. What was typed names the row and is cleared from the field; it is
+/// written nowhere and logged nowhere, and a failure is said without it.
+///
 /// **A make is the one install, and never replaces** (Rulings 1 and 2). It is `SoundMaker`'s, run off the main actor;
 /// what it was given is the samples that were last rendered, which is the pattern as the controls say it is, since
 /// Make is off while a render is under way. A failure is said in `PulseDesignText`'s words and the sheet stays open.
@@ -44,6 +49,8 @@ final class PulseDesignerModel: ObservableObject {
 
     private let library: SoundLibrary
     private let player: AlertPlayer
+    /// The voices a word may be spoken with, as the rule editor lists them.
+    let voices: [RuleEditorModel.Voice]
 
     /// The pattern, the count asked for and the name typed.
     @Published private(set) var state: PulseDesignerState
@@ -67,9 +74,18 @@ final class PulseDesignerModel: ObservableObject {
     /// The sound that was chosen to be a part and is being read.
     @Published private(set) var readingPart: String?
 
+    /// What is typed in the field a word is spoken from, and the voice chosen to speak it.
+    @Published private(set) var typedWord = ""
+    @Published private(set) var wordVoice: String
+    /// A word is being spoken to be a part.
+    @Published private(set) var isSpeakingWord = false
+
     /// The sounds that are parts, as they were read, by name.
     private var partSounds: [String: SampleBuffer] = [:]
     private var readTickets = SoundRenderTickets()
+    /// The words that are parts, as they were spoken, each under its part's number.
+    private var partWords: [Int: SampleBuffer] = [:]
+    private var wordTickets = SoundRenderTickets()
 
     private var renderTickets = SoundRenderTickets()
     private var makeTickets = SoundRenderTickets()
@@ -80,7 +96,9 @@ final class PulseDesignerModel: ObservableObject {
     private static let tick = Duration.milliseconds(100)
 
     init(role: AlertEditing.Role, ruleGainDB: Double, library: SoundLibrary, player: AlertPlayer,
-         onMade: @escaping (String) -> Void) {
+         voices: [RuleEditorModel.Voice] = [], startingVoice: String = "", onMade: @escaping (String) -> Void) {
+        self.voices = voices
+        wordVoice = startingVoice
         self.role = role
         self.ruleGainDB = ruleGainDB
         self.library = library
@@ -97,7 +115,7 @@ final class PulseDesignerModel: ObservableObject {
                             verdict: PulseDesignControls.verdict(for: state.typedName, ownSounds: ownSounds,
                                                                  macOSSounds: macOSSounds),
                             isMaking: isMaking, findings: rendered?.findings ?? [], hasRender: rendered != nil,
-                            isReadingAPart: readingPart != nil)
+                            isReadingAPart: readingPart != nil || isSpeakingWord)
     }
 
     /// The sounds that may be added as a part: the user's own and macOS's.
@@ -105,8 +123,18 @@ final class PulseDesignerModel: ObservableObject {
         SoundJoinParts.offeredSounds(own: ownSounds, macOS: macOSSounds)
     }
 
-    /// Whether a part may be added now: there is room, and no sound is being read to be one.
-    var canAddPart: Bool { state.parts.canAdd && readingPart == nil }
+    /// Whether a part may be added now: there is room, and no sound is being read and no word spoken to be one.
+    var canAddPart: Bool { state.parts.canAdd && readingPart == nil && !isSpeakingWord }
+
+    /// Why what is typed cannot be spoken, or nil.
+    var wordProblem: String? { PulseDesignText.wordProblem(typedWord) }
+
+    /// Whether the word that is typed may be spoken and added now.
+    var canAddWord: Bool {
+        guard canAddPart, voices.contains(where: { $0.id == wordVoice }) else { return false }
+        if case .success = SoundWord.text(typedWord) { return true }
+        return false
+    }
 
     /// Whether a sound may be added as a part now: a part may be, and there is a sound to offer.
     var canAddSound: Bool { canAddPart && !(ownSounds.isEmpty && macOSSounds.isEmpty) }
@@ -144,12 +172,13 @@ final class PulseDesignerModel: ObservableObject {
         let design = state.design
         let parts = state.parts
         let sounds = partSounds
+        let words = partWords
         let rule = ruleGainDB
         let number = renderTickets.request()
         isRendering = true
         Task { [weak self] in
             let made = await Task.detached(priority: .userInitiated) {
-                PulseDesignRendering.render(design, parts: parts, sounds: sounds, ruleGainDB: rule)
+                PulseDesignRendering.render(design, parts: parts, sounds: sounds, words: words, ruleGainDB: rule)
             }.value
             self?.takeRender(made, of: parts, askedFor: number)
         }
@@ -235,6 +264,48 @@ final class PulseDesignerModel: ObservableObject {
             editParts { $0.addSound(name) }
         case .failure(let failure):
             say(PulseDesignText.partNotAdded(name, failure))
+        }
+    }
+
+    // MARK: - A spoken word
+
+    func setTypedWord(_ text: String) {
+        typedWord = text
+        message = nil
+    }
+
+    func setWordVoice(_ identifier: String) { wordVoice = identifier }
+
+    /// Has the word that is typed spoken once, silently, by the voice chosen, and adds what was spoken as the last part
+    /// (Task 8). The player speaks it; nothing is played and nothing is written. A word that could not be spoken is
+    /// said so, without the word, and the list is as it was.
+    func addWord() {
+        guard canAddWord, case .success(let text) = SoundWord.text(typedWord),
+              let voice = voices.first(where: { $0.id == wordVoice }) else { return }
+        // As for a sound that is read: Play is off while the word is spoken, so a preview stops now.
+        if isPlaying { stop() }
+        isSpeakingWord = true
+        message = nil
+        let player = player
+        let number = wordTickets.request()
+        Task { [weak self] in
+            let spoken = await player.renderWord(text, voiceIdentifier: voice.id)
+            self?.takeWord(spoken.flatMap(SoundWord.shaped), text: text, voiceName: voice.name, askedFor: number)
+        }
+    }
+
+    private func takeWord(_ shaped: Result<SampleBuffer, SoundWord.Failure>, text: String, voiceName: String,
+                          askedFor number: Int) {
+        guard !isClosed, wordTickets.accept(number) else { return }
+        isSpeakingWord = false
+        switch shaped {
+        case .success(let samples):
+            guard state.parts.canAdd else { return }
+            partWords[state.parts.upcomingID] = samples
+            typedWord = ""
+            editParts { $0.addWord(text, voiceName: voiceName) }
+        case .failure(let failure):
+            say(PulseDesignText.wordNotAdded(failure))
         }
     }
 
@@ -370,10 +441,14 @@ final class PulseDesignerModel: ObservableObject {
         renderTickets.cancelAll()
         makeTickets.cancelAll()
         readTickets.cancelAll()
+        wordTickets.cancelAll()
         isRendering = false
         readingPart = nil
+        isSpeakingWord = false
         rendered = nil
         partSounds = [:]
+        partWords = [:]
+        typedWord = ""
     }
 }
 

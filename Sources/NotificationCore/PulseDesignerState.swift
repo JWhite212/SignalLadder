@@ -197,6 +197,12 @@ public struct PulseDesignerState: Equatable, Sendable {
     @discardableResult
     public mutating func addSound(_ name: String) -> Int? { changeParts { $0.addSound(name) } }
 
+    /// Adds a word that was spoken as the last part (Task 8), kept under the number it returns.
+    @discardableResult
+    public mutating func addWord(_ text: String, voiceName: String) -> Int? {
+        changeParts { $0.addWord(text, voiceName: voiceName) }
+    }
+
     @discardableResult
     public mutating func addSilence() -> Int? { changeParts { $0.addSilence() } }
 

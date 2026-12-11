@@ -31,12 +31,13 @@ public enum PulseDesignRendering {
     /// read and each silence, put end to end by `SoundJoin`, with what is said of the whole and what a preview of the
     /// whole is played at. The pattern alone is the pattern's own render, by the call above, so that a sheet no part
     /// was added to makes the samples it always made. The pattern is not rendered where it is not a part.
+    /// A word that is a part (Task 8) is the samples it was spoken as, which are handed in as the sounds are.
     public static func render(_ design: PulseDesign, parts: SoundJoinParts, sounds: [String: SampleBuffer],
-                              ruleGainDB: Double) -> PulseJoinResult {
+                              words: [Int: SampleBuffer] = [:], ruleGainDB: Double) -> PulseJoinResult {
         if parts.isPatternAlone { return .success(render(design, ruleGainDB: ruleGainDB)) }
         let pattern = parts.hasPattern ? design.render() : SampleBuffer.silence(frames: 0)
         let pieces: [SoundJoin.Piece]
-        switch parts.pieces(pattern: pattern, sounds: sounds) {
+        switch parts.pieces(pattern: pattern, sounds: sounds, words: words) {
         case .failure(let missing): return .failure(.notRead(name: missing.name))
         case .success(let made): pieces = made
         }
