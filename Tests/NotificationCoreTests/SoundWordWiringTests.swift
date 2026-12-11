@@ -116,6 +116,12 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertLessThan(try position(of: "endWordInFlight?()", in: render), try position(of: "let utterance = AVSpeechUtterance(", in: render),
                           "a word no one waits on is ended before the next is begun")
         XCTAssertEqual(count("continuation.resume(", in: render), 5, "each of them and the end of the word, each behind the one flag")
+        // The word ends on a last empty buffer or on the delegate's word that the utterance is over, whichever a
+        // macOS gives: 27.3 never sends the empty buffer.
+        XCTAssertEqual(count("finish()", in: render), 2)
+        XCTAssertTrue(render.contains("if finished === utterance { finish() }"))
+        XCTAssertTrue(render.contains("synthesizer.delegate = wordEnd"))
+        XCTAssertTrue(try player().contains("AlertPlayer.onMain { self.onFinish?(utterance) }"))
         XCTAssertEqual(count("done.set()", in: render), 5)
         XCTAssertTrue(render.contains("DispatchQueue.main.asyncAfter(deadline: .now() + timeout)"))
         for call in ["beginAlert(", "scheduleSpeech(", "occupySpeaker(", "engine.", "setSpeechGain("] {

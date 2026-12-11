@@ -188,6 +188,17 @@ public final class AlertPlayer {
     /// Ends the word that is being spoken, if one is: a new word does this first, so that a word no one waits on any
     /// more (its sheet has closed) is never ahead of it on the synthesizer, and its stop never takes the new word too.
     private var endWordInFlight: (() -> Void)?
+    /// Hears from the word's synthesizer that an utterance is over, and says so on the main actor after every buffer
+    /// that came before it. Only an utterance that finished is passed on: one that was stopped is not.
+    private final class WordEnd: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+        /// Set and read on the main actor only.
+        var onFinish: ((AVSpeechUtterance) -> Void)?
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+            AlertPlayer.onMain { self.onFinish?(utterance) }
+        }
+    }
+    private let wordEnd = WordEnd()
     /// How long a voice is given to speak a word before the word is given up.
     var wordStallTimeout: TimeInterval = SoundWord.Limits.mostSeconds
     /// Each voice's peak, from one silent render of `calibrationPhrase`.
@@ -1028,6 +1039,7 @@ public final class AlertPlayer {
             synthesizer = wordSpeaker
         } else {
             synthesizer = AVSpeechSynthesizer()
+            synthesizer.delegate = wordEnd
             wordSpeaker = synthesizer
         }
         endWordInFlight?()
@@ -1046,6 +1058,17 @@ public final class AlertPlayer {
             }
             var samples: [Float] = []
             var unconverted = false
+            // The end of the word, once. A synthesizer says it has finished in one of two ways, and which is not the
+            // same on every macOS: a last buffer with nothing in it (macOS 15), or only its delegate's word that the
+            // utterance is over (macOS 27.3, measured 2026-12-11, where no empty buffer ever comes). Either ends it.
+            let finish = {
+                guard done.set() else { return }
+                Self.append(converter.flush(), to: &samples)
+                continuation.resume(returning: unconverted ? .failure(.voiceUnplayable) : .success(samples))
+            }
+            wordEnd.onFinish = { finished in
+                if finished === utterance { finish() }
+            }
             synthesizer.write(utterance) { [weak self] buffer in
                 Self.onMain {
                     guard !done.isSet, let pcm = buffer as? AVAudioPCMBuffer else { return }
@@ -1056,9 +1079,7 @@ public final class AlertPlayer {
                         return
                     }
                     if pcm.frameLength == 0 {
-                        _ = done.set()
-                        Self.append(converter.flush(), to: &samples)
-                        continuation.resume(returning: unconverted ? .failure(.voiceUnplayable) : .success(samples))
+                        finish()
                         return
                     }
                     guard let converted = converter.convert(pcm) else {
@@ -1132,7 +1153,7 @@ public final class AlertPlayer {
 
     /// The synthesizer calls back on the main thread (measured); if it ever
     /// does not, the work hops there rather than racing the main actor.
-    private static func onMain(_ work: @escaping @MainActor () -> Void) {
+    nonisolated private static func onMain(_ work: @escaping @MainActor () -> Void) {
         if Thread.isMainThread {
             MainActor.assumeIsolated { work() }
         } else {
