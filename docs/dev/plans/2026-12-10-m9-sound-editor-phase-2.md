@@ -166,11 +166,15 @@ After Task 7, and droppable by itself (O4).
 
 For the owner, on a build with Task 5. No test hears a sound.
 
+On 2026-12-11, on macOS 27.3, in a signed build of the Task 5 branch with `main` merged in (ba7df62), the sheet was driven through the Accessibility API and never seen or heard. From the first alert, the repeat and a last alert, **Play** turned to **Stop** and back by itself when the pattern ran out, and **Make** closed the sheet, left one 48 kHz stereo WAV of the length the sheet gave (`Pulse`, `Pulse repeat`, `Pulse final`), no hidden file and an untouched `.edits`, and set the sound of the step it was opened from and of no other, as a change to the draft, which was then reverted. That is the fifth check below as far as the draft goes, with nothing heard. The rest are still to do.
+
 - [ ] No click at the edge of a pulse, on the Mac's speakers and in headphones, at the shortest pulse and the longest.
 - [ ] Two patterns made to differ are told apart from across a room.
 - [ ] The version the sheet starts from on tier 3 is heard as more urgent than tier 1's.
 - [ ] **Play** in the sheet while an alert escalates is refused, and an alert that starts stops it.
 - [ ] A sound made from the repeat is the repeat's sound and the first alert's is unchanged.
+- [ ] The name the sheet suggests says the step, `Pulse repeat` and `Pulse final`, and takes the next number when a sound of the name is there.
+- [ ] **Make a Sound…** is off while a sound is being added.
 - [ ] A made sound plays for its rule after the rules are saved, and after the app is restarted.
 - [ ] **Edit Sound…** on a made sound opens it, and offers **Reset to Original** as for any sound.
 - [ ] A name that is taken, and a macOS sound's name, change nothing in the sounds folder (`ls -a`).
