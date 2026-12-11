@@ -19,9 +19,18 @@ struct PulseDesignerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(PulseDesignText.title).font(.headline)
-            starting
-            pitches
-            lengths
+            parts
+            Group {
+                starting
+                pitches
+                lengths
+            }
+            .disabled(!model.state.parts.hasPattern)
+            if !model.state.parts.hasPattern {
+                Text(PulseDesignText.patternNotAPart)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             readouts
             Text(PulseDesignText.levelNote)
                 .font(.caption)
@@ -42,6 +51,94 @@ struct PulseDesignerView: View {
         .interactiveDismissDisabled(model.isMaking)
         .task { await model.open() }
         .onDisappear { model.sheetClosed() }
+    }
+
+    // MARK: - The parts
+
+    /// The parts the sound is made of, in order, and the buttons that add one (Task 7). The pattern alone is the sheet
+    /// as it was. Each row names its part and has a press to move it earlier, to move it later and to remove it; a
+    /// silence has its length beside it.
+    private var parts: some View {
+        let list = model.state.parts
+        let offered = model.offeredSounds
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(PulseDesignText.partsLabel).font(.subheadline.weight(.semibold))
+            ForEach(list.entries) { entry in
+                partRow(entry, in: list)
+            }
+            HStack(spacing: 10) {
+                Menu(PulseDesignText.addSound) {
+                    if !offered.own.isEmpty {
+                        Section(PulseDesignText.yourSounds) {
+                            ForEach(offered.own, id: \.self) { name in
+                                Button(PulseDesignText.partName(.sound(name))) { model.addSound(name) }
+                            }
+                        }
+                    }
+                    if !offered.macOS.isEmpty {
+                        Section(PulseDesignText.macOSSounds) {
+                            ForEach(offered.macOS, id: \.self) { name in
+                                Button(PulseDesignText.partName(.sound(name))) { model.addSound(name) }
+                            }
+                        }
+                    }
+                }
+                .fixedSize()
+                .disabled(!model.canAddSound)
+                Button(PulseDesignText.addSilence) { model.addSilence() }
+                    .disabled(!model.canAddPart)
+                if !list.hasPattern {
+                    Button(PulseDesignText.addPattern) { model.addPattern() }
+                        .disabled(!model.canAddPart)
+                }
+            }
+            if let reading = model.readingPart {
+                Text(PulseDesignText.readingPart(reading))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if !list.canAdd {
+                Text(PulseDesignText.partsFull)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if !list.isPatternAlone {
+                Text(PulseDesignText.partsNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func partRow(_ entry: SoundJoinParts.Entry, in list: SoundJoinParts) -> some View {
+        let place = list.position(of: entry.id) ?? 1
+        let count = list.entries.count
+        return HStack(spacing: 8) {
+            Text(PulseDesignText.partName(entry.part))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let seconds = entry.part.silenceSeconds {
+                // A stepper says its value to VoiceOver as a bare number, so it is given its value in its unit.
+                // Its label is not drawn, and is what VoiceOver calls it: a second name given beside it is read after it.
+                Stepper(PulseDesignText.silenceLengthAccessibilityLabel(position: place, of: count),
+                        value: Binding(get: { seconds }, set: { model.setSilenceSeconds($0, for: entry.id) }),
+                        in: SoundJoin.Limits.silenceSeconds, step: SoundJoin.Limits.silenceStepSeconds)
+                    .labelsHidden()
+                    .accessibilityValue(PulseDesignText.silenceValue(seconds))
+            }
+            Button { model.movePartUp(entry.id) } label: { Image(systemName: "chevron.up") }
+                .accessibilityLabel(PulseDesignText.moveUp(entry.part, position: place, of: count))
+                .help(PulseDesignText.moveUp(entry.part, position: place, of: count))
+                .disabled(!list.canMoveUp(entry.id))
+            Button { model.movePartDown(entry.id) } label: { Image(systemName: "chevron.down") }
+                .accessibilityLabel(PulseDesignText.moveDown(entry.part, position: place, of: count))
+                .help(PulseDesignText.moveDown(entry.part, position: place, of: count))
+                .disabled(!list.canMoveDown(entry.id))
+            Button { model.removePart(entry.id) } label: { Image(systemName: "minus.circle") }
+                .accessibilityLabel(PulseDesignText.remove(entry.part, position: place, of: count))
+                .help(PulseDesignText.remove(entry.part, position: place, of: count))
+        }
+        .frame(maxWidth: 420)
     }
 
     // MARK: - The pattern
@@ -127,10 +224,18 @@ struct PulseDesignerView: View {
 
     private var readouts: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(PulseDesignText.lengthLine(frames: model.state.design.frameCount))
-                .font(.mono(.callout))
-                .foregroundStyle(.secondary)
-            if let lowered = model.state.loweredCount {
+            if let frames = model.lengthFrames {
+                Text(PulseDesignText.lengthLine(frames: frames))
+                    .font(.mono(.callout))
+                    .foregroundStyle(.secondary)
+            }
+            if let sentence = model.joinProblem {
+                Label(sentence, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .faultOutlined(when: true)
+            }
+            if model.state.parts.hasPattern, let lowered = model.state.loweredCount {
                 Text(PulseDesignText.countLowered(to: lowered))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -141,10 +246,13 @@ struct PulseDesignerView: View {
     /// What is said of the pitches, which only advises, and what is said while a preview plays and the Mac is muted.
     @ViewBuilder
     private var notes: some View {
-        ForEach(PulseDesignText.advice(for: model.state.design), id: \.self) { sentence in
-            Label(sentence, systemImage: "info.circle")
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+        // What is said of the pattern's pitches is said only while the pattern is a part of the sound.
+        if model.state.parts.hasPattern {
+            ForEach(PulseDesignText.advice(for: model.state.design), id: \.self) { sentence in
+                Label(sentence, systemImage: "info.circle")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         if model.isPlaying && model.outputIsSilent {
             Label(PulseDesignText.outputSilentNote, systemImage: "speaker.slash").font(.callout)

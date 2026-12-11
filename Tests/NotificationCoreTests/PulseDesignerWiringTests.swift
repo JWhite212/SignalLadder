@@ -196,8 +196,9 @@ final class PulseDesignerWiringTests: XCTestCase {
 
     func testARenderAndAMakeAreInDetachedTasksAndTheModelIsOnlyHandedValues() throws {
         let model = try model()
-        XCTAssertEqual(count("Task.detached(", in: model), 3, "the listing of the names, a render and a make")
+        XCTAssertEqual(count("Task.detached(", in: model), 4, "the listing of the names, a render, a make and the read of a sound that is to be a part")
         for (call, request) in [("PulseDesignRendering.render(", "private func requestRender() {"),
+                                ("SoundPartReader(library: library).read(", "func addSound(_ name: String) {"),
                                 ("SoundMaker(library: library).make(", "func make() async -> Bool {")] {
             XCTAssertEqual(count(call, in: model), 1, call)
             let asked = try body(of: request, in: model)
@@ -213,10 +214,10 @@ final class PulseDesignerWiringTests: XCTestCase {
         let model = try model()
         let render = try body(of: "private func requestRender() {", in: model)
         XCTAssertTrue(render.contains("let number = renderTickets.request()"))
-        XCTAssertTrue(render.contains("self?.takeRender(made, askedFor: number)"))
-        let take = try body(of: "private func takeRender(_ made: PulseDesignRendered, askedFor number: Int) {", in: model)
+        XCTAssertTrue(render.contains("self?.takeRender(made, of: parts, askedFor: number)"))
+        let take = try body(of: "private func takeRender(_ made: PulseJoinResult, of parts: SoundJoinParts, askedFor number: Int) {", in: model)
         XCTAssertTrue(take.contains("guard !isClosed, renderTickets.accept(number) else { return }"))
-        XCTAssertLessThan(try position(of: "renderTickets.accept(number)", in: take), try position(of: "rendered = made", in: take),
+        XCTAssertLessThan(try position(of: "renderTickets.accept(number)", in: take), try position(of: "rendered = sound", in: take),
                           "checked against the newest request before it is swapped in")
 
         let make = try body(of: "func make() async -> Bool {", in: model)

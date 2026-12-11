@@ -25,6 +25,11 @@ import SwiftUI
 /// change to the pattern stops a preview that is playing, as an edit does in the editor, and it is not played again
 /// until Play is pressed.
 ///
+/// **A sound that is a part is read before it is one** (Task 7). `SoundPartReader` reads it, off the main actor, and
+/// only a sound that was read is added to the list, so the list never holds a part that cannot be joined and a sound
+/// that is gone or too long is said so and changes nothing. What was read is kept for as long as the sheet is open,
+/// and nothing is written by a read. The join itself is `SoundJoin`'s, inside the one render.
+///
 /// **A make is the one install, and never replaces** (Rulings 1 and 2). It is `SoundMaker`'s, run off the main actor;
 /// what it was given is the samples that were last rendered, which is the pattern as the controls say it is, since
 /// Make is off while a render is under way. A failure is said in `PulseDesignText`'s words and the sheet stays open.
@@ -57,6 +62,14 @@ final class PulseDesignerModel: ObservableObject {
     /// worked out against.
     @Published private(set) var ownSounds: Set<String> = []
     @Published private(set) var macOSSounds: Set<String> = []
+    /// Why the parts do not come to a sound, as a sentence: nil when they do.
+    @Published private(set) var joinProblem: String?
+    /// The sound that was chosen to be a part and is being read.
+    @Published private(set) var readingPart: String?
+
+    /// The sounds that are parts, as they were read, by name.
+    private var partSounds: [String: SampleBuffer] = [:]
+    private var readTickets = SoundRenderTickets()
 
     private var renderTickets = SoundRenderTickets()
     private var makeTickets = SoundRenderTickets()
@@ -83,7 +96,25 @@ final class PulseDesignerModel: ObservableObject {
         PulseDesignControls(isRendering: isRendering,
                             verdict: PulseDesignControls.verdict(for: state.typedName, ownSounds: ownSounds,
                                                                  macOSSounds: macOSSounds),
-                            isMaking: isMaking, findings: rendered?.findings ?? [])
+                            isMaking: isMaking, findings: rendered?.findings ?? [], hasRender: rendered != nil,
+                            isReadingAPart: readingPart != nil)
+    }
+
+    /// The sounds that may be added as a part: the user's own and macOS's.
+    var offeredSounds: (own: [String], macOS: [String]) {
+        SoundJoinParts.offeredSounds(own: ownSounds, macOS: macOSSounds)
+    }
+
+    /// Whether a part may be added now: there is room, and no sound is being read to be one.
+    var canAddPart: Bool { state.parts.canAdd && readingPart == nil }
+
+    /// Whether a sound may be added as a part now: a part may be, and there is a sound to offer.
+    var canAddSound: Bool { canAddPart && !(ownSounds.isEmpty && macOSSounds.isEmpty) }
+
+    /// How long what would be made is, in frames: the pattern's own length while it is the only part, and otherwise
+    /// the length the parts were last rendered at, or nil when they did not come to a sound.
+    var lengthFrames: Int? {
+        state.parts.isPatternAlone ? state.design.frameCount : rendered?.samples.frameCount
     }
 
     // MARK: - Opening and rendering
@@ -111,20 +142,30 @@ final class PulseDesignerModel: ObservableObject {
     /// has been asked for since.
     private func requestRender() {
         let design = state.design
+        let parts = state.parts
+        let sounds = partSounds
         let rule = ruleGainDB
         let number = renderTickets.request()
         isRendering = true
         Task { [weak self] in
             let made = await Task.detached(priority: .userInitiated) {
-                PulseDesignRendering.render(design, ruleGainDB: rule)
+                PulseDesignRendering.render(design, parts: parts, sounds: sounds, ruleGainDB: rule)
             }.value
-            self?.takeRender(made, askedFor: number)
+            self?.takeRender(made, of: parts, askedFor: number)
         }
     }
 
-    private func takeRender(_ made: PulseDesignRendered, askedFor number: Int) {
+    /// What a render came to: a sound, or why the parts are not one, which is said and leaves nothing to play or make.
+    private func takeRender(_ made: PulseJoinResult, of parts: SoundJoinParts, askedFor number: Int) {
         guard !isClosed, renderTickets.accept(number) else { return }
-        rendered = made
+        switch made {
+        case .success(let sound):
+            rendered = sound
+            joinProblem = nil
+        case .failure(let failure):
+            rendered = nil
+            joinProblem = PulseDesignText.joinFailure(failure, parts: parts.parts)
+        }
         isRendering = renderTickets.isCatchingUp
     }
 
@@ -158,6 +199,58 @@ final class PulseDesignerModel: ObservableObject {
         if isPlaying { stop() }
         message = nil
         requestRender()
+    }
+
+    // MARK: - The parts
+
+    /// Adds a sound as the last part, once it has been read (Task 7). A sound that was read before in this sheet is
+    /// added at once. One that cannot be read is said so, and the list is as it was.
+    func addSound(_ name: String) {
+        guard canAddPart else { return }
+        guard partSounds[name] == nil else {
+            editParts { $0.addSound(name) }
+            return
+        }
+        // What plays is the parts as they were, and Play is off while a sound is read, so the preview stops now and
+        // is not left playing with no way to stop it.
+        if isPlaying { stop() }
+        readingPart = name
+        message = nil
+        let library = library
+        let number = readTickets.request()
+        Task { [weak self] in
+            let read = await Task.detached(priority: .userInitiated) {
+                SoundPartReader(library: library).read(name)
+            }.value
+            self?.takeRead(read, of: name, askedFor: number)
+        }
+    }
+
+    private func takeRead(_ read: Result<SampleBuffer, SoundPartFailure>, of name: String, askedFor number: Int) {
+        guard !isClosed, readTickets.accept(number) else { return }
+        readingPart = nil
+        switch read {
+        case .success(let samples):
+            partSounds[name] = samples
+            editParts { $0.addSound(name) }
+        case .failure(let failure):
+            say(PulseDesignText.partNotAdded(name, failure))
+        }
+    }
+
+    func addSilence() { editParts { $0.addSilence() } }
+    func addPattern() { editParts { $0.addPattern() } }
+    func removePart(_ id: Int) { editParts { $0.removePart(id) } }
+    func movePartUp(_ id: Int) { editParts { $0.movePartUp(id) } }
+    func movePartDown(_ id: Int) { editParts { $0.movePartDown(id) } }
+    func setSilenceSeconds(_ seconds: Double, for id: Int) { editParts { $0.setSilenceSeconds(seconds, for: id) } }
+
+    /// A change to the parts. A list that came to what it was is not rendered again.
+    private func editParts(_ change: (inout PulseDesignerState) -> Void) {
+        let before = state.parts
+        change(&state)
+        guard state.parts != before else { return }
+        changed()
     }
 
     // MARK: - Playing
@@ -276,8 +369,11 @@ final class PulseDesignerModel: ObservableObject {
         endPreview()
         renderTickets.cancelAll()
         makeTickets.cancelAll()
+        readTickets.cancelAll()
         isRendering = false
+        readingPart = nil
         rendered = nil
+        partSounds = [:]
     }
 }
 

@@ -32,6 +32,12 @@ Each was put to the owner on 2026-12-10 with the other choice beside it, and the
 - **O4. The spoken word is built last and can be dropped by itself.** A rule can already play a sound and then speak the notification. What this adds is a fixed word inside one file, such as a tone and then _database_, which still plays after its voice is removed from the Mac. _Otherwise:_ leave it out, and say on the pages how a rule does a sound and then speech.
 - **O5. Nothing of phase 2 can be reached until phase 1 has been used in the app.** Tasks 2 to 4 add code nothing calls. Task 5, which adds the button, waits for the owner's word. _Otherwise:_ both phases reach the app together, and a fault heard in a sound cannot be put down to one of them.
 
+On 2026-12-11, with Task 5 merged and tried through the Accessibility API, the owner said to start Task 7 and chose three things about it, each with the other choice beside it:
+
+- **O6. The parts are a list in the Make a Sound sheet.** The pattern is one part, and a sound or a silence is added before or after it. _Otherwise:_ a fourth button and a sheet of its own.
+- **O7. A joined sound holds one pattern at most, the sheet's.** A second pattern is made as a sound first and added as a part. _Otherwise:_ several patterns, each with settings of its own.
+- **O8. A macOS sound can be a part, as a sound of yours can.** It is only read. _Otherwise:_ only sounds of yours, as this plan first worded it.
+
 ## Rulings
 
 **1. A made sound is a plain file.** The sheet renders samples and installs them as `Name.wav`. It writes no recipe, no source copy and nothing in `.edits`. `SoundRecipe`, `SoundRecipeCodec`, `SoundRender` and `SoundEditStore.save` are not changed, and the recipe's version stays 1. Opened in the editor later, a made sound is a plain sound, as phase 1's Ruling 1 has it for any sound without a recipe.
@@ -180,6 +186,16 @@ On 2026-12-11, on macOS 27.3, in a signed build of the Task 5 branch with `main`
 - [ ] A name that is taken, and a macOS sound's name, change nothing in the sounds folder (`ls -a`).
 - [ ] Quit during **Make** leaves no half-made sound and no hidden file.
 - [ ] The sheet with the keyboard alone, with VoiceOver, and with **Increase contrast** and **Reduce transparency** on.
+
+For joining (Task 7), on a build with it. None of it has been run in the app.
+
+- [ ] A sound of yours after the pattern, and a macOS sound before it, are each heard whole, in order, with no click where two parts meet.
+- [ ] A quiet sound beside the pattern is heard at the pattern's level, and the same sound as the only part is as quiet as it was.
+- [ ] A silence between two parts is the length the sheet says.
+- [ ] Parts that come to more than 30 seconds turn **Play** and **Make** off and the sheet says what they come to.
+- [ ] A sound deleted from the folder after it was added as a part is still in what is made, and the sound a part came from is the same bytes afterwards.
+- [ ] With the pattern removed, its controls are off and the sheet says why; **Add Pattern** brings it back.
+- [ ] Each part's three buttons with the keyboard and with VoiceOver, which says which part each is for.
 
 ## Not in this plan
 

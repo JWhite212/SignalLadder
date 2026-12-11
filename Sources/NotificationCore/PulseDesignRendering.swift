@@ -26,4 +26,26 @@ public enum PulseDesignRendering {
                                    findings: SoundChecks.findings(in: samples),
                                    previewGainDB: Loudness.appliedGainDB(forPeak: samples.peak, ruleGainDB: ruleGainDB))
     }
+
+    /// Renders the sheet's parts as one sound (Task 7, Ruling 12): the pattern where it is a part, each sound as it was
+    /// read and each silence, put end to end by `SoundJoin`, with what is said of the whole and what a preview of the
+    /// whole is played at. The pattern alone is the pattern's own render, by the call above, so that a sheet no part
+    /// was added to makes the samples it always made. The pattern is not rendered where it is not a part.
+    public static func render(_ design: PulseDesign, parts: SoundJoinParts, sounds: [String: SampleBuffer],
+                              ruleGainDB: Double) -> PulseJoinResult {
+        if parts.isPatternAlone { return .success(render(design, ruleGainDB: ruleGainDB)) }
+        let pattern = parts.hasPattern ? design.render() : SampleBuffer.silence(frames: 0)
+        let pieces: [SoundJoin.Piece]
+        switch parts.pieces(pattern: pattern, sounds: sounds) {
+        case .failure(let missing): return .failure(.notRead(name: missing.name))
+        case .success(let made): pieces = made
+        }
+        switch SoundJoin.join(pieces) {
+        case .failure(let failure): return .failure(.join(failure))
+        case .success(let samples):
+            return .success(PulseDesignRendered(samples: samples, findings: SoundChecks.findings(in: samples),
+                                                previewGainDB: Loudness.appliedGainDB(forPeak: samples.peak,
+                                                                                      ruleGainDB: ruleGainDB)))
+        }
+    }
 }

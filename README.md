@@ -381,6 +381,7 @@ A tick will mean it shipped in 1.4. Beside each item is what has been seen of it
 
 - [ ] A sound editor, opened with **Edit Sound…** in the rule editor: trim, cut, repeat and fade a sound, hear it as the rule would play it, and be warned when it would make a poor alert. Built and tested. Its window has been read in the app through the Accessibility API; a save has not been tried there, and it has not been seen
 - [ ] **Make a Sound…**, which makes a sound from nothing as a pattern of pulses, with a more urgent pattern to start from for each later tier. Built and tested. On macOS 27.3, **Play** and **Make** were pressed through the Accessibility API from the first alert, the repeat and a last alert, and each made its sound and set only its own step's. No made sound has been heard, and the sheet has not been seen
+- [ ] Joining sounds: in the same sheet, a list of parts, each a sound of yours, a macOS sound, the pattern or a silence, made end to end into one new sound. Built and tested. Not yet run in the app
 
 The [changelog](CHANGELOG.md) records what changed in each release. Design notes and milestone plans live in [`docs/dev/`](docs/dev/).
 
