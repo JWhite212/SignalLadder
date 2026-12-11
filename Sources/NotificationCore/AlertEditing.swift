@@ -155,6 +155,26 @@ public enum AlertEditing {
         return replacingSound(in: alert, name: saved)
     }
 
+    /// The rule with the sound just made named by the alert of the step the sheet was opened from, and by no other
+    /// (sound editor phase 2 plan, Task 5). It is a change to the draft, as adding a sound is: only the sound is
+    /// replaced, so the alert keeps its gain and its speech. A step that has no sound to choose, which is one that is not
+    /// there, one that does not play a sound and a last step that runs a Shortcut, is left as it is, and so is
+    /// the rest of the rule.
+    public static func naming(made name: String, for role: Role, in rule: Rule) -> Rule {
+        var rule = rule
+        switch role {
+        case .first:
+            rule.alert = replacingSound(in: rule.alert, name: name)
+        case .repeating:
+            rule.escalation = EscalationEditing.settingRepeatAction(
+                replacingSound(in: rule.escalation?.tier3?.action, name: name), in: rule.escalation)
+        case .final:
+            rule.escalation = EscalationEditing.settingFinalAlert(
+                replacingSound(in: rule.escalation?.tier4?.action.alertAction, name: name), in: rule.escalation)
+        }
+        return rule
+    }
+
     /// The same alert with different speech; unchanged when it does not speak.
     public static func replacingSpeech(in alert: AlertAction?, with speech: SpeechAction) -> AlertAction? {
         switch alert {
