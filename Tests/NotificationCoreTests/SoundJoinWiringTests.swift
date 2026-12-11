@@ -40,7 +40,7 @@ final class SoundJoinWiringTests: XCTestCase {
 
     func testNoPartIsAddedWhileOneIsBeingReadOrWhenTheListIsFull() throws {
         let model = try model()
-        XCTAssertTrue(model.contains("var canAddPart: Bool { state.parts.canAdd && readingPart == nil }"))
+        XCTAssertTrue(model.contains("var canAddPart: Bool { state.parts.canAdd && readingPart == nil && !isSpeakingWord }"))
         XCTAssertTrue(try body(of: "func addSound(_ name: String) {", in: model).hasPrefix("\nguard canAddPart else { return }"))
         XCTAssertEqual(count(".disabled(!model.canAddPart)", in: try view()), 2, "the silence and the pattern")
         XCTAssertEqual(count(".disabled(!model.canAddSound)", in: try view()), 1, "the menu of sounds")
@@ -70,7 +70,7 @@ final class SoundJoinWiringTests: XCTestCase {
         XCTAssertEqual(count("SoundJoin.join(", in: model), 0)
         XCTAssertEqual(count("SoundJoin.", in: try view().replacingOccurrences(of: "SoundJoin.Limits.", with: "")), 0)
         let render = try body(of: "private func requestRender() {", in: model)
-        XCTAssertTrue(render.contains("PulseDesignRendering.render(design, parts: parts, sounds: sounds, ruleGainDB: rule)"))
+        XCTAssertTrue(render.contains("PulseDesignRendering.render(design, parts: parts, sounds: sounds, words: words, ruleGainDB: rule)"))
         XCTAssertLessThan(try position(of: "let sounds = partSounds", in: render), try position(of: "await Task.detached(", in: render),
                           "the task is handed values, and not the model")
     }

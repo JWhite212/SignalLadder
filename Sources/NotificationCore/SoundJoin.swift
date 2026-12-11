@@ -35,11 +35,13 @@ public enum SoundJoin {
     /// that a pattern beside a sound is the pattern as it is.
     public static let levelledPeak: Float = PulseDesign.Shape.peak
 
-    /// A part as the sheet lists it: the sheet's own pattern, a sound by its name, or a silence.
+    /// A part as the sheet lists it: the sheet's own pattern, a sound by its name, a silence, or a word that was
+    /// spoken (Task 8).
     public enum Part: Equatable, Sendable {
         case pattern
         case sound(String)
         case silence(seconds: Double)
+        case word(SoundWord.Spoken)
 
         /// How long the part is when it is a silence, and nil when it is not one.
         public var silenceSeconds: Double? {
@@ -173,6 +175,13 @@ public struct SoundJoinParts: Equatable, Sendable {
 
     public var hasPattern: Bool { parts.contains(.pattern) }
 
+    /// The numbers the words that are parts are kept under.
+    public var wordKeys: Set<Int> {
+        var keys: Set<Int> = []
+        for case .word(let spoken) in parts { keys.insert(spoken.key) }
+        return keys
+    }
+
     /// The names of the sounds that are parts, each once, in the order they are first met.
     public var soundNames: [String] {
         var names: [String] = []
@@ -207,6 +216,16 @@ public struct SoundJoinParts: Equatable, Sendable {
     /// part more than once.
     @discardableResult
     public mutating func addSound(_ name: String) -> Int? { add(.sound(name)) }
+
+    /// The number the next part that is added will have: what a word spoken to be that part is kept under.
+    public var upcomingID: Int { nextID }
+
+    /// Adds a word that was spoken at the end, kept under the part's own number, and returns that number, or nil
+    /// when no more may be added. A word may be a part more than once, each spoken for itself.
+    @discardableResult
+    public mutating func addWord(_ text: String, voiceName: String) -> Int? {
+        add(.word(SoundWord.Spoken(key: nextID, text: text, voiceName: voiceName)))
+    }
 
     /// Adds a silence at the end, of the length a silence starts at.
     @discardableResult
@@ -265,9 +284,10 @@ public struct SoundJoinParts: Equatable, Sendable {
 
     // MARK: - As what is joined
 
-    /// The parts as what is put end to end, with the pattern as it was rendered and each sound as it was read, or the
-    /// first sound that has not been read.
-    public func pieces(pattern: SampleBuffer, sounds: [String: SampleBuffer]) -> Result<[SoundJoin.Piece], MissingSound> {
+    /// The parts as what is put end to end, with the pattern as it was rendered, each sound as it was read and each
+    /// word as it was spoken, or the first sound or word that is not there.
+    public func pieces(pattern: SampleBuffer, sounds: [String: SampleBuffer],
+                       words: [Int: SampleBuffer] = [:]) -> Result<[SoundJoin.Piece], MissingSound> {
         var pieces: [SoundJoin.Piece] = []
         for part in parts {
             switch part {
@@ -276,12 +296,16 @@ public struct SoundJoinParts: Equatable, Sendable {
             case .sound(let name):
                 guard let samples = sounds[name] else { return .failure(MissingSound(name: name)) }
                 pieces.append(.audio(samples))
+            case .word(let spoken):
+                // Named by nothing: what was typed is never put in a sentence.
+                guard let samples = words[spoken.key] else { return .failure(MissingSound(name: "")) }
+                pieces.append(.audio(samples))
             }
         }
         return .success(pieces)
     }
 
-    /// A sound that is a part and has not been read.
+    /// A sound that is a part and has not been read, or a word that is one and was not spoken.
     public struct MissingSound: Error, Equatable, Sendable {
         public let name: String
     }

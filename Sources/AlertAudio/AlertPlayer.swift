@@ -182,6 +182,28 @@ public final class AlertPlayer {
     /// sharing it would wait behind a calibration, or be lost behind one that
     /// hung. Holding it also keeps the process's speech service started.
     private var calibrator: AVSpeechSynthesizer?
+    /// The synthesizer a word is spoken on to be a part of a made sound (sound editor phase 2 plan, Ruling 13), also
+    /// held. Its own, so that an alert's speech never waits behind a word and a word never waits behind a measurement.
+    private var wordSpeaker: AVSpeechSynthesizer?
+    /// Ends the word that is being spoken, if one is: a new word does this first, so that a word no one waits on any
+    /// more (its sheet has closed) is never ahead of it on the synthesizer, and its stop never takes the new word too.
+    /// True when it ended one, and false when the last word had already ended.
+    private var endWordInFlight: (() -> Bool)?
+    /// Hears from the word's synthesizer that an utterance is over, and says so on the main actor after every buffer
+    /// that came before it. Only an utterance that finished is passed on: one that was stopped is not.
+    private final class WordEnd: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+        /// Set and read on the main actor only.
+        var onFinish: ((AVSpeechUtterance) -> Void)?
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+            AlertPlayer.onMain { self.onFinish?(utterance) }
+        }
+    }
+    /// One for the life of the process, so that a synthesizer never outlives the delegate it was given: a synthesizer
+    /// is kept past its player on purpose (see `renderWord`), and its delegate went with the player.
+    private static let wordEnd = WordEnd()
+    /// How long a voice is given to speak a word before the word is given up.
+    var wordStallTimeout: TimeInterval = SoundWord.Limits.mostSeconds
     /// Each voice's peak, from one silent render of `calibrationPhrase`.
     private(set) var speechPeaks: [String: Float] = [:]
     /// Voices whose audio could not be brought to the speech format.
@@ -991,6 +1013,132 @@ public final class AlertPlayer {
         }
     }
 
+    // MARK: - A word as samples
+
+    /// Speaks `text` once with a voice, silently, and hands back what was spoken as plain samples, to be a part of a
+    /// made sound (sound editor phase 2 plan, Ruling 13 and Task 8). Nothing is played: the synthesizer writes its
+    /// audio here and to no output.
+    ///
+    /// The text is spoken and nothing else is done with it. It is not logged, here or anywhere, and it is not kept:
+    /// what comes back is audio. It is spoken on a synthesizer of its own, so no alert's speech waits behind it. It is
+    /// refused while an alert plays and given up if one begins, since an alert is not to share the Mac's speech
+    /// service with a word no one is waiting on. A voice that has not finished in `wordStallTimeout` is stopped, and
+    /// so is one that has said more than a spoken part may be.
+    ///
+    /// What comes back is as the voice spoke it, at 48 kHz in both channels: the trim and the level are
+    /// `SoundWord.shaped`'s.
+    public func renderWord(_ text: String, voiceIdentifier id: String) async -> Result<SampleBuffer, SoundWord.Failure> {
+        guard !isPlayingAlert else { return .failure(.alertPlaying) }
+        let voice: AVSpeechSynthesisVoice
+        do {
+            voice = try findVoice(id)
+        } catch Failure.voiceUnplayable {
+            return .failure(.voiceUnplayable)
+        } catch {
+            return .failure(.voiceMissing)
+        }
+        _ = endWordInFlight?()
+        endWordInFlight = nil
+        let synthesizer: AVSpeechSynthesizer
+        if let wordSpeaker {
+            synthesizer = wordSpeaker
+        } else {
+            synthesizer = AVSpeechSynthesizer()
+            synthesizer.delegate = Self.wordEnd
+            wordSpeaker = synthesizer
+        }
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        let converter = SpeechConverter()
+        let mostFrames = Int(SoundWord.Limits.mostSeconds * Self.speechFormat.sampleRate)
+        let timeout = wordStallTimeout
+        let spoken: Result<[Float], SoundWord.Failure> = await withCheckedContinuation { continuation in
+            let done = Flag()
+            // A synthesizer that has been told to stop is not written to again, and is not let go while it stops:
+            // the next word is spoken on a new one, and this one is kept for ten seconds more. Measured 2026-12-11: a
+            // word written to one just stopped was sometimes never spoken (macOS 27.3), and one let go just after a
+            // stop crashed the process inside the speech framework (macOS 15 and 27.3, signal 11).
+            // Nor is one let go just after it has spoken: the delegate's word that an utterance is over can come
+            // before the framework has finished with the synthesizer, and a player may be let go as soon as its word
+            // is back (a test's is; CI's macOS 26 job died there, 2026-12-11). So every end keeps it ten seconds.
+            let keep = { DispatchQueue.main.asyncAfter(deadline: .now() + 10) { _ = synthesizer } }
+            let stop = { [weak self] in
+                synthesizer.stopSpeaking(at: .immediate)
+                synthesizer.delegate = nil
+                if self?.wordSpeaker === synthesizer { self?.wordSpeaker = nil }
+                keep()
+            }
+            endWordInFlight = {
+                guard done.set() else { return false }
+                stop()
+                continuation.resume(returning: .failure(.timedOut))
+                return true
+            }
+            var samples: [Float] = []
+            var unconverted = false
+            // The end of the word, once. A synthesizer says it has finished in one of two ways, and which is not the
+            // same on every macOS: a last buffer with nothing in it (macOS 15), or only its delegate's word that the
+            // utterance is over (macOS 27.3, measured 2026-12-11, where no empty buffer ever comes). Either ends it.
+            let finish = {
+                guard done.set() else { return }
+                keep()
+                Self.append(converter.flush(), to: &samples)
+                continuation.resume(returning: unconverted ? .failure(.voiceUnplayable) : .success(samples))
+            }
+            Self.wordEnd.onFinish = { finished in
+                if finished === utterance { finish() }
+            }
+            synthesizer.write(utterance) { [weak self] buffer in
+                Self.onMain {
+                    guard !done.isSet, let pcm = buffer as? AVAudioPCMBuffer else { return }
+                    if self?.isPlayingAlert == true {
+                        _ = done.set()
+                        stop()
+                        continuation.resume(returning: .failure(.alertPlaying))
+                        return
+                    }
+                    if pcm.frameLength == 0 {
+                        finish()
+                        return
+                    }
+                    guard let converted = converter.convert(pcm) else {
+                        unconverted = true
+                        return
+                    }
+                    Self.append(converted, to: &samples)
+                    if samples.count > mostFrames {
+                        _ = done.set()
+                        stop()
+                        continuation.resume(returning: .failure(.tooLong))
+                    }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                MainActor.assumeIsolated {
+                    guard done.set() else { return }
+                    stop()
+                    continuation.resume(returning: .failure(.timedOut))
+                }
+            }
+        }
+        switch spoken {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let mono):
+            guard !mono.isEmpty else { return .failure(.silent) }
+            guard let samples = try? SoundDecoding.samples(mono: mono, in: Self.speechFormat) else {
+                return .failure(.voiceUnplayable)
+            }
+            return .success(samples)
+        }
+    }
+
+    /// The one channel of a buffer in `speechFormat`, added to what has been spoken so far.
+    private static func append(_ buffer: AVAudioPCMBuffer?, to samples: inout [Float]) {
+        guard let buffer, buffer.frameLength > 0, let data = buffer.floatChannelData else { return }
+        samples.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
+    }
+
     /// What a calibration has seen of one utterance. The voice is playable when
     /// every buffer converted without error, the whole utterance with the
     /// converter's flush gave some frames, and its peak can be heard. One
@@ -1024,7 +1172,7 @@ public final class AlertPlayer {
 
     /// The synthesizer calls back on the main thread (measured); if it ever
     /// does not, the work hops there rather than racing the main actor.
-    private static func onMain(_ work: @escaping @MainActor () -> Void) {
+    nonisolated private static func onMain(_ work: @escaping @MainActor () -> Void) {
         if Thread.isMainThread {
             MainActor.assumeIsolated { work() }
         } else {

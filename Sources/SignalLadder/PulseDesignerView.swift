@@ -15,6 +15,8 @@ import SwiftUI
 struct PulseDesignerView: View {
     @ObservedObject var model: PulseDesignerModel
     @Environment(\.dismiss) private var dismiss
+    /// The field a word is typed in has the keyboard: Return then adds the word, and does not make the sound.
+    @FocusState private var wordHasFocus: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -92,8 +94,14 @@ struct PulseDesignerView: View {
                         .disabled(!model.canAddPart)
                 }
             }
+            word
             if let reading = model.readingPart {
                 Text(PulseDesignText.readingPart(reading))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if model.isSpeakingWord {
+                Text(PulseDesignText.speakingWord)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -108,6 +116,47 @@ struct PulseDesignerView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// A word to speak as a part (Task 8): the field it is typed in, the voice that speaks it and the button that has
+    /// it spoken, once, and adds what was spoken. Return in the field adds the word.
+    @ViewBuilder
+    private var word: some View {
+        if model.voices.isEmpty {
+            Text(PulseDesignText.noVoices)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 10) {
+                Text(PulseDesignText.wordLabel)
+                    .accessibilityHidden(true)
+                TextField(PulseDesignText.wordPrompt,
+                          text: Binding(get: { model.typedWord }, set: { model.setTypedWord($0) }))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 180)
+                    .accessibilityLabel(PulseDesignText.wordAccessibilityLabel)
+                    .focused($wordHasFocus)
+                    // A field with the keyboard takes Return before the default button does (seen in the app), so with
+                    // nothing typed here Return makes the sound from this field too.
+                    .onSubmit { if model.typedWord.isEmpty { make() } else { model.addWord() } }
+                Picker(PulseDesignText.wordVoiceLabel,
+                       selection: Binding(get: { model.wordVoice }, set: { model.setWordVoice($0) })) {
+                    ForEach(model.voices) { Text(EditorText.voiceChoice(name: $0.name, language: $0.language)).tag($0.id) }
+                }
+                .fixedSize()
+                Button(PulseDesignText.addWord) { model.addWord() }
+                    .disabled(!model.canAddWord)
+            }
+            if let sentence = model.wordProblem {
+                Text(sentence)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(PulseDesignText.wordNote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -312,7 +361,9 @@ struct PulseDesignerView: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(model.isMaking)
             Button(model.isMaking ? PulseDesignText.making : PulseDesignText.make) { make() }
-                .keyboardShortcut(.defaultAction)
+                // Not the default while a word is being typed: a button's shortcut is met before a field's own, and
+                // Return there is for the word. With nothing typed there, Return makes the sound as ever.
+                .keyboardShortcut(wordHasFocus && !model.typedWord.isEmpty ? nil : .defaultAction)
                 .disabled(!controls.canMake)
         }
     }

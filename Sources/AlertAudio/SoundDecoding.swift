@@ -82,7 +82,22 @@ public enum SoundDecoding {
 
     /// The whole of a file that has been opened, as plain samples, for the editor.
     static func samples(of file: AVAudioFile, maximumSeconds: Double, maximumDecodedBytes: Int64? = nil) throws -> SampleBuffer {
-        let buffer = try decode(file, maximumSeconds: maximumSeconds, maximumDecodedBytes: maximumDecodedBytes)
+        try samples(in: try decode(file, maximumSeconds: maximumSeconds, maximumDecodedBytes: maximumDecodedBytes))
+    }
+
+    /// One channel of samples in `source`, which is what a voice speaks in, as the 48 kHz stereo samples every sound
+    /// is: the one channel in both. For a word that is spoken to be a part of a made sound.
+    static func samples(mono: [Float], in source: AVAudioFormat) throws -> SampleBuffer {
+        guard source.channelCount == 1, source.commonFormat == .pcmFormatFloat32, !mono.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(mono.count)),
+              let data = buffer.floatChannelData else { throw Failure.unreadable("its format cannot be converted") }
+        buffer.frameLength = AVAudioFrameCount(mono.count)
+        mono.withUnsafeBufferPointer { data[0].update(from: $0.baseAddress!, count: mono.count) }
+        return try samples(in: try convert(buffer))
+    }
+
+    /// What a buffer in `format` holds, as plain samples.
+    private static func samples(in buffer: AVAudioPCMBuffer) throws -> SampleBuffer {
         guard let data = buffer.floatChannelData else { throw Failure.unreadable("its format cannot be converted") }
         let frames = Int(buffer.frameLength)
         let channels = (0..<Int(buffer.format.channelCount)).map { channel in

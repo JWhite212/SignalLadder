@@ -175,6 +175,16 @@ public enum AlertEditing {
         return rule
     }
 
+    /// The voice the alert of a step speaks with, or nil when that step is not there or does not speak: what the
+    /// sheet that makes a sound starts its own voice on (sound editor phase 2 plan, Task 8).
+    public static func speechVoice(for role: Role, in rule: Rule) -> String? {
+        switch role {
+        case .first: return rule.alert?.speech?.voiceIdentifier
+        case .repeating: return rule.escalation?.tier3?.action.speech?.voiceIdentifier
+        case .final: return rule.escalation?.tier4?.action.alertAction?.speech?.voiceIdentifier
+        }
+    }
+
     /// The same alert with different speech; unchanged when it does not speak.
     public static func replacingSpeech(in alert: AlertAction?, with speech: SpeechAction) -> AlertAction? {
         switch alert {

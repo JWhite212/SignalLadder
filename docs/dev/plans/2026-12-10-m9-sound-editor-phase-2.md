@@ -38,6 +38,12 @@ On 2026-12-11, with Task 5 merged and tried through the Accessibility API, the o
 - **O7. A joined sound holds one pattern at most, the sheet's.** A second pattern is made as a sound first and added as a part. _Otherwise:_ several patterns, each with settings of its own.
 - **O8. A macOS sound can be a part, as a sound of yours can.** It is only read. _Otherwise:_ only sounds of yours, as this plan first worded it.
 
+On 2026-12-11, with Task 7 merged and tried through the Accessibility API, the owner said to start Task 8 and chose three things about it, each with the other choice beside it:
+
+- **O9. A word is a part in the list.** **Add Word** is beside **Add Sound** and **Add Silence**, and what was spoken is a row that is moved and removed as any part is. _Otherwise:_ one fixed slot for a word at the end.
+- **O10. The voice is chosen from a menu beside the word.** It lists the voices the rule editor lists and starts on the voice the step's alert speaks with, or the Mac's own. _Otherwise:_ no menu, and only the step's voice.
+- **O11. A spoken part says 40 characters at most.** A word or a short phrase; a longer line is what a rule's own speech is for. _Otherwise:_ 240 characters, as a rule's spoken line has.
+
 ## Rulings
 
 **1. A made sound is a plain file.** The sheet renders samples and installs them as `Name.wav`. It writes no recipe, no source copy and nothing in `.edits`. `SoundRecipe`, `SoundRecipeCodec`, `SoundRender` and `SoundEditStore.save` are not changed, and the recipe's version stays 1. Opened in the editor later, a made sound is a plain sound, as phase 1's Ruling 1 has it for any sound without a recipe.
@@ -164,9 +170,11 @@ After Task 5 has been tried in the app. `SoundJoin`, a read of a sound of yours 
 
 After Task 7, and droppable by itself (O4).
 
-- [ ] On made-up samples: the trim, the limits, a word that came out silent, the level.
-- [ ] Read from the source: no synthesizer in the model, and the text reaches no write and no log.
-- [ ] With a real voice, where the machine has one, as the tests that speak aloud do.
+- [x] On made-up samples: the trim, the limits, a word that came out silent, the level.
+- [x] Read from the source: no synthesizer in the model, and the text reaches no write and no log.
+- [x] With a real voice, where the machine has one, as the tests that speak aloud do.
+
+Built as `SoundWord` (what may be typed, the trim, the level, what is refused), `AlertPlayer.renderWord` (the word spoken once on a synthesizer of its own, refused while an alert plays, given up when one begins, and given 15 seconds), a part `word` in `SoundJoin`, and a row in the sheet with a field, a voice menu and **Add Word**. The trim cuts what is 50 dB or more below the word's own peak from each end and leaves a fiftieth of a second; the level is the peak a pattern is rendered at, raised by at most what a quiet file is. Return in the word's field adds the word, and **Make** is not the default button while that field has the keyboard. The tests with a real voice are in `SpeechSynthesisTests`. The first try in the app, on macOS 27.3, timed out: that macOS never sends the last empty buffer a word's end was read from, and says the utterance is over only through the synthesizer's delegate. A word now ends on either. The player's other speech (an alert's line, a voice's measure, the warm-up) still waits for the empty buffer alone and ends on its 15-second watchdog there; that is older than this task and is not changed by it.
 
 ## Human checks
 
@@ -187,7 +195,7 @@ On 2026-12-11, on macOS 27.3, in a signed build of the Task 5 branch with `main`
 - [ ] Quit during **Make** leaves no half-made sound and no hidden file.
 - [ ] The sheet with the keyboard alone, with VoiceOver, and with **Increase contrast** and **Reduce transparency** on.
 
-For joining (Task 7), on a build with it. None of it has been run in the app.
+For joining (Task 7), on a build with it. On 2026-12-11, in a signed build of the branch (a323a38) and then of `main` (2b73c74), the list was worked through the Accessibility API and never seen or heard: parts were added, moved, stepped and removed, the length shown was the sum of the parts each time, the pattern's controls went off with the pattern removed, **Play** and **Make** went off with only a silence left, and **Make** wrote one WAV in which the pattern and a sound each peaked at -1.94 dBFS with exact silence between them. The checks below are still to do by ear and by eye.
 
 - [ ] A sound of yours after the pattern, and a macOS sound before it, are each heard whole, in order, with no click where two parts meet.
 - [ ] A quiet sound beside the pattern is heard at the pattern's level, and the same sound as the only part is as quiet as it was.
@@ -196,6 +204,17 @@ For joining (Task 7), on a build with it. None of it has been run in the app.
 - [ ] A sound deleted from the folder after it was added as a part is still in what is made, and the sound a part came from is the same bytes afterwards.
 - [ ] With the pattern removed, its controls are off and the sheet says why; **Add Pattern** brings it back.
 - [ ] Each part's three buttons with the keyboard and with VoiceOver, which says which part each is for.
+
+For the spoken word (Task 8), on a build with it. None of it has been run in the app.
+
+- [ ] A word typed and added is heard in the made sound, whole, with no click at either end and no long pause before it.
+- [ ] A word beside the pattern is heard at the pattern's level, with a quiet voice and with a loud one.
+- [ ] Return in the word's field adds the word and does not make the sound; Return in the name's field still makes it.
+- [ ] **Add Word** while an alert escalates is refused and the sheet says so, and nothing is added.
+- [ ] The voice menu starts on the voice the alert speaks with, and on the Mac's own for an alert that does not speak.
+- [ ] A sound made with a word still plays the word after the rules are saved and the app is restarted.
+- [ ] The log holds no word that was typed (`log show --predicate 'subsystem == "com.jamiewhite.signalladder"'`), and neither does `rules.json`.
+- [ ] The word's row, its field and its voice menu with the keyboard alone and with VoiceOver.
 
 ## Not in this plan
 

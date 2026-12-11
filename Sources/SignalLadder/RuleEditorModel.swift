@@ -382,7 +382,12 @@ final class RuleEditorModel: ObservableObject {
     /// names (`soundMade`). Nil when no rule is selected. The sheet is held by the view that opens it.
     func makeSoundDesigner(for role: AlertEditing.Role, ruleGainDB: Double) -> PulseDesignerModel? {
         guard let id = selection else { return nil }
+        // A word is spoken with a voice of the editor's own list, starting on the voice this step's alert speaks with.
+        let voices = availableVoices
+        let own = rules.first { $0.id == id }.flatMap { AlertEditing.speechVoice(for: role, in: $0) }
+        let starting = voices.contains { $0.id == own } ? own ?? defaultVoice : defaultVoice
         return PulseDesignerModel(role: role, ruleGainDB: ruleGainDB, library: store.sounds, player: store.player,
+                                  voices: voices, startingVoice: starting,
                                   onMade: { [weak self] name in self?.soundMade(name, for: role, inRule: id) })
     }
 
