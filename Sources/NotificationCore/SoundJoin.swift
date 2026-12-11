@@ -180,6 +180,9 @@ public struct SoundJoinParts: Equatable, Sendable {
         return names
     }
 
+    /// Where a part is in the list, counted from 1 as a person counts, or nil for a part that is not there.
+    public func position(of id: Int) -> Int? { index(of: id).map { $0 + 1 } }
+
     // MARK: - What may be done
 
     /// Whether another part may be added.

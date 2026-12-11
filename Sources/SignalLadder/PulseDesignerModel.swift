@@ -108,6 +108,9 @@ final class PulseDesignerModel: ObservableObject {
     /// Whether a part may be added now: there is room, and no sound is being read to be one.
     var canAddPart: Bool { state.parts.canAdd && readingPart == nil }
 
+    /// Whether a sound may be added as a part now: a part may be, and there is a sound to offer.
+    var canAddSound: Bool { canAddPart && !(ownSounds.isEmpty && macOSSounds.isEmpty) }
+
     /// How long what would be made is, in frames: the pattern's own length while it is the only part, and otherwise
     /// the length the parts were last rendered at, or nil when they did not come to a sound.
     var lengthFrames: Int? {
@@ -208,6 +211,9 @@ final class PulseDesignerModel: ObservableObject {
             editParts { $0.addSound(name) }
             return
         }
+        // What plays is the parts as they were, and Play is off while a sound is read, so the preview stops now and
+        // is not left playing with no way to stop it.
+        if isPlaying { stop() }
         readingPart = name
         message = nil
         let library = library

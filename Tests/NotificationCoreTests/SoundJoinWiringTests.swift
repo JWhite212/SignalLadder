@@ -42,7 +42,27 @@ final class SoundJoinWiringTests: XCTestCase {
         let model = try model()
         XCTAssertTrue(model.contains("var canAddPart: Bool { state.parts.canAdd && readingPart == nil }"))
         XCTAssertTrue(try body(of: "func addSound(_ name: String) {", in: model).hasPrefix("\nguard canAddPart else { return }"))
-        XCTAssertEqual(count(".disabled(!model.canAddPart)", in: try view()), 3, "the menu of sounds, the silence and the pattern")
+        XCTAssertEqual(count(".disabled(!model.canAddPart)", in: try view()), 2, "the silence and the pattern")
+        XCTAssertEqual(count(".disabled(!model.canAddSound)", in: try view()), 1, "the menu of sounds")
+        XCTAssertTrue(model.contains("var canAddSound: Bool { canAddPart && !(ownSounds.isEmpty && macOSSounds.isEmpty) }"),
+                      "and the menu is off while there is no sound to offer, which is also before the sounds are listed")
+    }
+
+    func testAHeadingOfTheMenuIsDrawnOnlyOverSoundsThatAreThere() throws {
+        let view = try view()
+        XCTAssertLessThan(try position(of: "if !offered.own.isEmpty {", in: view), try position(of: "Section(PulseDesignText.yourSounds) {", in: view))
+        XCTAssertLessThan(try position(of: "if !offered.macOS.isEmpty {", in: view), try position(of: "Section(PulseDesignText.macOSSounds) {", in: view))
+    }
+
+    func testAPreviewIsStoppedBeforeASoundIsReadSinceStopIsOffWhileOneIs() throws {
+        let add = try body(of: "func addSound(_ name: String) {", in: try model())
+        XCTAssertLessThan(try position(of: "if isPlaying { stop() }", in: add), try position(of: "readingPart = name", in: add))
+    }
+
+    func testWhatIsSaidOfThePatternsPitchesIsSaidOnlyWhileThePatternIsAPart() throws {
+        let view = try view()
+        XCTAssertLessThan(try position(of: "if model.state.parts.hasPattern {\nForEach(PulseDesignText.advice(for: model.state.design)", in: view),
+                          try position(of: "if model.isPlaying && model.outputIsSilent {", in: view))
     }
 
     func testTheJoinIsInsideTheOneRenderAndTheModelJoinsNothingItself() throws {
@@ -113,9 +133,11 @@ final class SoundJoinWiringTests: XCTestCase {
     func testEveryButtonOfAPartThatIsDrawnAsASymbolIsNamedForVoiceOverAndHasHelp() throws {
         let view = try view()
         for name in ["moveUp", "moveDown", "remove"] {
-            XCTAssertEqual(count(".accessibilityLabel(PulseDesignText.\(name)(entry.part))", in: view), 1, name)
-            XCTAssertEqual(count(".help(PulseDesignText.\(name)(entry.part))", in: view), 1, name)
+            XCTAssertEqual(count(".accessibilityLabel(PulseDesignText.\(name)(entry.part, position: place, of: count))", in: view), 1, name)
+            XCTAssertEqual(count(".help(PulseDesignText.\(name)(entry.part, position: place, of: count))", in: view), 1, name)
         }
+        XCTAssertTrue(view.contains("let place = list.position(of: entry.id) ?? 1"))
+        XCTAssertTrue(view.contains(".accessibilityLabel(PulseDesignText.silenceLengthAccessibilityLabel(position: place, of: count))"))
         XCTAssertTrue(view.contains(".accessibilityValue(PulseDesignText.silenceValue(seconds))"))
     }
 }

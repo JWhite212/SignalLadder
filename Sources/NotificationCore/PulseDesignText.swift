@@ -101,8 +101,8 @@ public enum PulseDesignText {
     public static let partsLabel = "Parts"
 
     /// Said once under the list: what a join is, and that it is never a layer (Ruling 4).
-    public static let partsNote = "The parts play one after another, each at the same level. "
-        + "Nothing plays over anything else."
+    public static let partsNote = "The parts play one after another, brought to the same level, "
+        + "though a part that is nearly silent stays quieter. Nothing plays over anything else."
 
     /// What the sheet's own pattern is called in the list.
     public static let patternPartName = "This pattern"
@@ -124,12 +124,29 @@ public enum PulseDesignText {
     public static let addPattern = "Add Pattern"
 
     /// What VoiceOver calls the three buttons of a part, which are drawn as symbols, and what their help says.
-    public static func moveUp(_ part: SoundJoin.Part) -> String { "Move \(partName(part)) earlier" }
-    public static func moveDown(_ part: SoundJoin.Part) -> String { "Move \(partName(part)) later" }
-    public static func remove(_ part: SoundJoin.Part) -> String { "Remove \(partName(part))" }
+    /// Each says which part by its place as well as its name, since a sound may be a part twice and two silences
+    /// may be the same length, and a name alone would not tell their rows apart.
+    public static func moveUp(_ part: SoundJoin.Part, position: Int, of count: Int) -> String {
+        "Move \(placed(part, position, count)) earlier"
+    }
 
-    /// What VoiceOver calls the control that sets a silence's length.
-    public static let silenceLengthAccessibilityLabel = "How long the silence lasts"
+    public static func moveDown(_ part: SoundJoin.Part, position: Int, of count: Int) -> String {
+        "Move \(placed(part, position, count)) later"
+    }
+
+    public static func remove(_ part: SoundJoin.Part, position: Int, of count: Int) -> String {
+        "Remove \(placed(part, position, count))"
+    }
+
+    /// What VoiceOver calls the control that sets a silence's length, with the silence's place.
+    public static func silenceLengthAccessibilityLabel(position: Int, of count: Int) -> String {
+        "Length of the silence that is part \(position) of \(count)"
+    }
+
+    /// A part with its place: "Glass, part 2 of 4".
+    private static func placed(_ part: SoundJoin.Part, _ position: Int, _ count: Int) -> String {
+        "\(partName(part)), part \(position) of \(count),"
+    }
 
     /// A silence's length as it is set.
     public static func silenceValue(_ seconds: Double) -> String { duration(seconds) }

@@ -174,9 +174,21 @@ final class PulseDesignerPartsTests: XCTestCase {
     }
 
     func testTheButtonsOfAPartSayWhichPartAndWhichWay() {
-        XCTAssertEqual(Text.moveUp(.sound("Glass")), "Move Glass earlier")
-        XCTAssertEqual(Text.moveDown(.pattern), "Move This pattern later")
-        XCTAssertEqual(Text.remove(.silence(seconds: 1)), "Remove Silence, 1 second")
+        XCTAssertEqual(Text.moveUp(.sound("Glass"), position: 2, of: 4), "Move Glass, part 2 of 4, earlier")
+        XCTAssertEqual(Text.moveDown(.pattern, position: 1, of: 2), "Move This pattern, part 1 of 2, later")
+        XCTAssertEqual(Text.remove(.silence(seconds: 1), position: 3, of: 3), "Remove Silence, 1 second, part 3 of 3,")
+        XCTAssertEqual(Text.silenceLengthAccessibilityLabel(position: 3, of: 3), "Length of the silence that is part 3 of 3")
+    }
+
+    func testTwoPartsThatAreTheSameAreToldApartByTheirPlace() {
+        var parts = SoundJoinParts()
+        let first = parts.addSound("Glass")!, second = parts.addSound("Glass")!
+        XCTAssertEqual(parts.position(of: first), 2)
+        XCTAssertEqual(parts.position(of: second), 3)
+        XCTAssertNil(parts.position(of: 99))
+        XCTAssertNotEqual(Text.remove(.sound("Glass"), position: 2, of: 3), Text.remove(.sound("Glass"), position: 3, of: 3))
+        parts.moveUp(second)
+        XCTAssertEqual(parts.position(of: second), 2, "a part's place follows it")
     }
 
     func testTheJoinedNameIsAFreeNameAndSoIsEveryNameMadeOfItForAStep() {
@@ -221,13 +233,15 @@ final class PulseDesignerPartsTests: XCTestCase {
 
     func testThePartsNoteSaysNothingPlaysOverAnythingAndTheMostPartsIsTheJoinsOwn() {
         XCTAssertTrue(Text.partsNote.contains("one after another"))
+        XCTAssertTrue(Text.partsNote.contains("nearly silent stays quieter"), "it does not say every part is as loud as every other")
+        XCTAssertFalse(Text.partsNote.contains("each at the same level"))
         XCTAssertTrue(Text.partsNote.contains("Nothing plays over anything else"))
         XCTAssertTrue(Text.partsFull.contains("\(SoundJoin.Limits.mostParts) parts"))
     }
 
     func testNoNewWordIsEmptyHasSpacesAtItsEndsOrUsesTheCodesOwnTerms() {
         let words = [Text.partsLabel, Text.partsNote, Text.patternPartName, Text.addSound, Text.yourSounds, Text.macOSSounds,
-                     Text.addSilence, Text.addPattern, Text.silenceLengthAccessibilityLabel, Text.partsFull,
+                     Text.addSilence, Text.addPattern, Text.silenceLengthAccessibilityLabel(position: 1, of: 2), Text.partsFull,
                      Text.readingPart("Glass"), Text.patternNotAPart, Text.joinedBaseName]
         for word in words {
             XCTAssertFalse(word.isEmpty)
