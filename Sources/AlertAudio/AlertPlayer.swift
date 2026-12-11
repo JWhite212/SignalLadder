@@ -190,24 +190,48 @@ public final class AlertPlayer {
     /// True when it ended one, and false when the last word had already ended.
     private var endWordInFlight: (() -> Bool)?
     /// Hears from a synthesizer that an utterance is over, and says so on the main actor after every buffer that came
-    /// before it. Only an utterance that finished is passed on: one that was stopped is not. Each of the three
-    /// synthesizers has one of its own, since on some macOS this is the only word that an utterance has ended.
+    /// before it. Only an utterance that finished is passed on: one that was stopped is not. The word's
+    /// synthesizer has one and the speaker and the calibrator share another, since on some macOS this is the only word
+    /// that an utterance has ended.
     private final class WordEnd: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
         /// Set and read on the main actor only.
         var onFinish: ((AVSpeechUtterance) -> Void)?
 
+        /// The utterances waited on one by one, each with what ends it. On the main actor only.
+        private var waits: [(utterance: AVSpeechUtterance, finish: () -> Void)] = []
+
+        /// Has `finish` called once if the synthesizer says this utterance is over.
+        func wait(for utterance: AVSpeechUtterance, _ finish: @escaping () -> Void) {
+            waits.append((utterance, finish))
+        }
+
+        /// Stops waiting on an utterance: it was given up, or it was cut off.
+        func forget(_ utterance: AVSpeechUtterance) {
+            waits.removeAll { $0.utterance === utterance }
+        }
+
+        private func end(_ utterance: AVSpeechUtterance) {
+            let finish = waits.first { $0.utterance === utterance }?.finish
+            forget(utterance)
+            finish?()
+        }
+
         func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
             AlertPlayer.onMain { self.onFinish?(utterance) }
+            AlertPlayer.onMain { self.end(utterance) }
+        }
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+            AlertPlayer.onMain { self.forget(utterance) }
         }
     }
-    private let wordEnd = WordEnd()
-    /// The speaker's. It hears of one utterance at a time, the speaker's newest: an older one has been cut off, and
-    /// one that was cut off does not finish.
-    private let speakerEnd = WordEnd()
-    /// The calibrator's. Measurements of several voices can wait on it in a row, so each is kept with its utterance
-    /// in `measuresInFlight` and ended by that.
-    private let calibratorEnd = WordEnd()
-    private var measuresInFlight: [(utterance: AVSpeechUtterance, finish: () -> Void)] = []
+    /// One for the life of the process, so that a synthesizer never outlives the delegate it was given: a synthesizer
+    /// is kept past its player on purpose (see `renderWord`), and its delegate went with the player.
+    private static let wordEnd = WordEnd()
+    /// The speaker's and the calibrator's, of every player: each utterance written to either is waited on by itself
+    /// (`wait(for:_:)`), so any number can be in flight. For the life of the process for the same reason as the word's:
+    /// the speech service can go on with a synthesizer after its player has gone.
+    private static let speechEnd = WordEnd()
     /// How long a voice is given to speak a word before the word is given up.
     var wordStallTimeout: TimeInterval = SoundWord.Limits.mostSeconds
     /// Each voice's peak, from one silent render of `calibrationPhrase`.
@@ -859,7 +883,7 @@ public final class AlertPlayer {
     private func speakerSynthesizer() -> AVSpeechSynthesizer {
         if let speaker { return speaker }
         let made = AVSpeechSynthesizer()
-        made.delegate = speakerEnd
+        made.delegate = Self.speechEnd
         speaker = made
         return made
     }
@@ -867,10 +891,7 @@ public final class AlertPlayer {
     private func calibratorSynthesizer() -> AVSpeechSynthesizer {
         if let calibrator { return calibrator }
         let made = AVSpeechSynthesizer()
-        made.delegate = calibratorEnd
-        calibratorEnd.onFinish = { [weak self] finished in
-            self?.measuresInFlight.first { $0.utterance === finished }?.finish()
-        }
+        made.delegate = Self.speechEnd
         calibrator = made
         return made
     }
@@ -903,9 +924,7 @@ public final class AlertPlayer {
             guard let self, self.speakerOccupant == occupant else { return }
             self.speakerOccupant = 0
         }
-        speakerEnd.onFinish = { finished in
-            if finished === utterance { finish() }
-        }
+        Self.speechEnd.wait(for: utterance, finish)
         synthesizer.write(utterance) { buffer in
             Self.onMain {
                 guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength == 0 else { return }
@@ -956,9 +975,7 @@ public final class AlertPlayer {
             if scheduledAudio.set() { Self.speechLog.notice("spoken line produced no playable audio") }
             self.endSpeech(for: play)
         }
-        speakerEnd.onFinish = { finished in
-            if finished === utterance { finish() }
-        }
+        Self.speechEnd.wait(for: utterance, finish)
         synthesizer.write(utterance) { [weak self] buffer in
             Self.onMain {
                 guard let self, let pcm = buffer as? AVAudioPCMBuffer else { return }
@@ -985,6 +1002,7 @@ public final class AlertPlayer {
         // engine running — until the next alert.
         DispatchQueue.main.asyncAfter(deadline: .now() + speechStallTimeout) { [weak self] in
             MainActor.assumeIsolated {
+                Self.speechEnd.forget(utterance)
                 guard let self, ended.set() else { return }
                 Self.speechLog.notice("speech did not finish in time; its part of the alert was ended")
                 if self.speakerOccupant == occupant { self.stopSpeakerIfOccupied() }
@@ -1018,7 +1036,6 @@ public final class AlertPlayer {
             // (see `renderWord`). Waiting on the empty buffer alone, no voice was ever measured on macOS 27.3.
             let finish = { [weak self] in
                 guard done.set() else { return }
-                self?.measuresInFlight.removeAll { $0.utterance === utterance }
                 tally.add(flushed: converter.flush())
                 if tally.isPlayable {
                     continuation.resume(returning: tally.peak)
@@ -1027,7 +1044,7 @@ public final class AlertPlayer {
                     continuation.resume(throwing: Failure.voiceUnplayable(id))
                 }
             }
-            measuresInFlight.append((utterance, finish))
+            Self.speechEnd.wait(for: utterance, finish)
             synthesizer.write(utterance) { buffer in
                 Self.onMain {
                     guard let pcm = buffer as? AVAudioPCMBuffer else { return }
@@ -1042,8 +1059,8 @@ public final class AlertPlayer {
             // also clears anything queued behind the one that hung.
             DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
                 MainActor.assumeIsolated {
+                    Self.speechEnd.forget(utterance)
                     guard done.set() else { return }
-                    self?.measuresInFlight.removeAll { $0.utterance === utterance }
                     self?.calibrator?.stopSpeaking(at: .immediate)
                     continuation.resume(throwing: Failure.calibrationTimedOut(id))
                 }
@@ -1082,7 +1099,7 @@ public final class AlertPlayer {
             synthesizer = wordSpeaker
         } else {
             synthesizer = AVSpeechSynthesizer()
-            synthesizer.delegate = wordEnd
+            synthesizer.delegate = Self.wordEnd
             wordSpeaker = synthesizer
         }
         let utterance = AVSpeechUtterance(string: text)
@@ -1123,7 +1140,7 @@ public final class AlertPlayer {
                 Self.append(converter.flush(), to: &samples)
                 continuation.resume(returning: unconverted ? .failure(.voiceUnplayable) : .success(samples))
             }
-            wordEnd.onFinish = { finished in
+            Self.wordEnd.onFinish = { finished in
                 if finished === utterance { finish() }
             }
             synthesizer.write(utterance) { [weak self] buffer in

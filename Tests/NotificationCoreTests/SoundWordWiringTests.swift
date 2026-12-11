@@ -125,7 +125,8 @@ final class SoundWordWiringTests: XCTestCase {
         // macOS gives: 27.3 never sends the empty buffer.
         XCTAssertEqual(count("finish()", in: render), 2)
         XCTAssertTrue(render.contains("if finished === utterance { finish() }"))
-        XCTAssertTrue(render.contains("synthesizer.delegate = wordEnd"))
+        XCTAssertTrue(render.contains("synthesizer.delegate = Self.wordEnd"))
+        XCTAssertTrue(try player().contains("private static let wordEnd = WordEnd()"), "a kept synthesizer never outlives its delegate")
         XCTAssertTrue(try player().contains("AlertPlayer.onMain { self.onFinish?(utterance) }"))
         XCTAssertEqual(count("done.set()", in: render), 5)
         XCTAssertTrue(render.contains("DispatchQueue.main.asyncAfter(deadline: .now() + timeout)"))
@@ -145,22 +146,22 @@ final class SoundWordWiringTests: XCTestCase {
                              in: player)
         let warm = try body(of: "private func warmSpeaker(with voice: AVSpeechSynthesisVoice) {", in: player)
         let measure = try body(of: "private func measure(_ voice: AVSpeechSynthesisVoice) async throws -> Float {", in: player)
-        for spoken in [alert, warm] {
-            XCTAssertEqual(count("finish()", in: spoken), 2, "the empty buffer and the delegate")
-            XCTAssertTrue(spoken.contains("speakerEnd.onFinish = { finished in"))
-            XCTAssertTrue(spoken.contains("if finished === utterance { finish() }"), "only its own utterance ends it")
+        for spoken in [alert, warm, measure] {
+            XCTAssertEqual(count("finish()", in: spoken), 1, "the empty buffer")
+            XCTAssertEqual(count("Self.speechEnd.wait(for: utterance, finish)", in: spoken), 1, "and the delegate, for its own utterance")
         }
         XCTAssertEqual(count("ended.set()", in: alert), 2, "the end and the watchdog, behind the one flag")
         XCTAssertEqual(count("self.endSpeech(for: play)", in: alert), 2)
-        XCTAssertEqual(count("finish()", in: measure), 1, "the empty buffer; the delegate ends it by its utterance")
-        XCTAssertTrue(measure.contains("measuresInFlight.append((utterance, finish))"))
         XCTAssertEqual(count("done.set()", in: measure), 2)
         XCTAssertEqual(count("continuation.resume(", in: measure), 3)
-        XCTAssertEqual(count("measuresInFlight.removeAll { $0.utterance === utterance }", in: measure), 2,
-                       "ended or timed out, it is no longer waited on")
-        XCTAssertTrue(player.contains("self?.measuresInFlight.first { $0.utterance === finished }?.finish()"))
-        XCTAssertTrue(player.contains("made.delegate = speakerEnd"))
-        XCTAssertTrue(player.contains("made.delegate = calibratorEnd"))
+        for givenUp in [alert, measure] {
+            XCTAssertEqual(count("Self.speechEnd.forget(utterance)", in: givenUp), 1, "given up, it is no longer waited on")
+        }
+        XCTAssertTrue(player.contains("let finish = waits.first { $0.utterance === utterance }?.finish"), "only its own utterance ends it")
+        XCTAssertTrue(player.contains("AlertPlayer.onMain { self.end(utterance) }"))
+        XCTAssertTrue(player.contains("AlertPlayer.onMain { self.forget(utterance) }"), "one that was cut off is not waited on")
+        XCTAssertEqual(count("made.delegate = Self.speechEnd", in: player), 2, "the speaker and the calibrator")
+        XCTAssertTrue(player.contains("private static let speechEnd = WordEnd()"), "no synthesizer outlives its delegate")
         XCTAssertEqual(count("AVSpeechSynthesizerDelegate", in: player), 1, "one kind of delegate for all three")
     }
 
