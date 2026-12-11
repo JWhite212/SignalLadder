@@ -112,7 +112,11 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertEqual(count("calibratorSynthesizer()", in: render), 0, "nor the one voices are measured on")
         XCTAssertTrue(render.contains("wordSpeaker = synthesizer"))
         XCTAssertTrue(render.contains("if self?.isPlayingAlert == true {"), "an alert that begins ends it")
-        XCTAssertEqual(count("synthesizer.stopSpeaking(at: .immediate)", in: render), 4, "an alert, too long, too late, and a newer word")
+        XCTAssertEqual(count("stop()", in: render), 4, "an alert, too long, too late, and a newer word")
+        XCTAssertEqual(count("synthesizer.stopSpeaking(at: .immediate)", in: render), 1, "all four through the one stop")
+        let stop = try body(of: "let stop = { [weak self] in", in: render)
+        XCTAssertTrue(stop.contains("if self?.wordSpeaker === synthesizer { self?.wordSpeaker = nil }"), "a stopped synthesizer speaks no later word")
+        XCTAssertTrue(stop.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 10) { _ = synthesizer }"), "and is not let go while it stops")
         XCTAssertLessThan(try position(of: "endWordInFlight?()", in: render), try position(of: "let utterance = AVSpeechUtterance(", in: render),
                           "a word no one waits on is ended before the next is begun")
         XCTAssertEqual(count("continuation.resume(", in: render), 5, "each of them and the end of the word, each behind the one flag")

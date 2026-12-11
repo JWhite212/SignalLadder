@@ -187,7 +187,8 @@ public final class AlertPlayer {
     private var wordSpeaker: AVSpeechSynthesizer?
     /// Ends the word that is being spoken, if one is: a new word does this first, so that a word no one waits on any
     /// more (its sheet has closed) is never ahead of it on the synthesizer, and its stop never takes the new word too.
-    private var endWordInFlight: (() -> Void)?
+    /// True when it ended one, and false when the last word had already ended.
+    private var endWordInFlight: (() -> Bool)?
     /// Hears from the word's synthesizer that an utterance is over, and says so on the main actor after every buffer
     /// that came before it. Only an utterance that finished is passed on: one that was stopped is not.
     private final class WordEnd: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
@@ -1034,6 +1035,8 @@ public final class AlertPlayer {
         } catch {
             return .failure(.voiceMissing)
         }
+        _ = endWordInFlight?()
+        endWordInFlight = nil
         let synthesizer: AVSpeechSynthesizer
         if let wordSpeaker {
             synthesizer = wordSpeaker
@@ -1042,8 +1045,6 @@ public final class AlertPlayer {
             synthesizer.delegate = wordEnd
             wordSpeaker = synthesizer
         }
-        endWordInFlight?()
-        endWordInFlight = nil
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
         let converter = SpeechConverter()
@@ -1051,10 +1052,21 @@ public final class AlertPlayer {
         let timeout = wordStallTimeout
         let spoken: Result<[Float], SoundWord.Failure> = await withCheckedContinuation { continuation in
             let done = Flag()
-            endWordInFlight = {
-                guard done.set() else { return }
+            // A synthesizer that has been told to stop is not written to again, and is not let go while it stops:
+            // the next word is spoken on a new one, and this one is kept for ten seconds more. Measured 2026-12-11: a
+            // word written to one just stopped was sometimes never spoken (macOS 27.3), and one let go just after a
+            // stop crashed the process inside the speech framework (macOS 15 and 27.3, signal 11).
+            let stop = { [weak self] in
                 synthesizer.stopSpeaking(at: .immediate)
+                synthesizer.delegate = nil
+                if self?.wordSpeaker === synthesizer { self?.wordSpeaker = nil }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { _ = synthesizer }
+            }
+            endWordInFlight = {
+                guard done.set() else { return false }
+                stop()
                 continuation.resume(returning: .failure(.timedOut))
+                return true
             }
             var samples: [Float] = []
             var unconverted = false
@@ -1074,7 +1086,7 @@ public final class AlertPlayer {
                     guard !done.isSet, let pcm = buffer as? AVAudioPCMBuffer else { return }
                     if self?.isPlayingAlert == true {
                         _ = done.set()
-                        synthesizer.stopSpeaking(at: .immediate)
+                        stop()
                         continuation.resume(returning: .failure(.alertPlaying))
                         return
                     }
@@ -1089,7 +1101,7 @@ public final class AlertPlayer {
                     Self.append(converted, to: &samples)
                     if samples.count > mostFrames {
                         _ = done.set()
-                        synthesizer.stopSpeaking(at: .immediate)
+                        stop()
                         continuation.resume(returning: .failure(.tooLong))
                     }
                 }
@@ -1097,7 +1109,7 @@ public final class AlertPlayer {
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                 MainActor.assumeIsolated {
                     guard done.set() else { return }
-                    synthesizer.stopSpeaking(at: .immediate)
+                    stop()
                     continuation.resume(returning: .failure(.timedOut))
                 }
             }
