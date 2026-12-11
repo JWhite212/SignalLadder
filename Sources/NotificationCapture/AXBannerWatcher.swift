@@ -73,6 +73,10 @@ public final class AXBannerWatcher {
     /// distinguishes those two; this does.
     public private(set) var observerEventCount = 0
 
+    /// What has been told and read since the last line of it in the log: numbers alone, written a few seconds after
+    /// a burst of events begins, so that a banner that was missed can be explained from the log afterwards.
+    private var tally = WatcherEventTally()
+
     public init(onCapture: @escaping (RawCapture, [String]) -> Void, onUnread: @escaping (Int) -> Void = { _ in }) {
         self.onCapture = onCapture
         self.onUnread = onUnread
@@ -292,6 +296,8 @@ public final class AXBannerWatcher {
         if notification != kAXLayoutChangedNotification {
             observerEventCount += 1
         }
+        // Every event, a layout change too, before anything is decided about it.
+        count(tally.note(WatcherEventTally.Event(name: notification)))
 
         // A banner that arrives while another is on screen replaces it, and it
         // may be replaced in turn before the scan below: measured on macOS 27.2
@@ -337,6 +343,7 @@ public final class AXBannerWatcher {
               AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement]
         else {
+            count(tally.noteFailedRead())
             if secondReadOwed, secondReadRetries < Self.secondReadRetryLimit {
                 secondReadRetries += 1
                 scheduleScan(after: Self.secondReadDelay)
@@ -345,6 +352,8 @@ public final class AXBannerWatcher {
         }
 
         var needsSecondRead = false
+        var read = 0
+        var empty = 0
         // The tracker is told every window of the pass, so that reading one does
         // not make it forget what is on screen in another.
         let nodes = windows.map(AXElementNode.init)
@@ -352,6 +361,8 @@ public final class AXBannerWatcher {
         for window in nodes {
             let scan = tracker.scan(window, alongside: inThisPass, at: Date())
             needsSecondRead = needsSecondRead || scan.needsSecondRead
+            read += scan.new.count
+            empty += scan.empty.count
             for subrole in scan.empty {
                 log("matched banner subrole=\(subrole) with no description AND no text children — possible partial blindness")
             }
@@ -370,6 +381,17 @@ public final class AXBannerWatcher {
         secondReadOwed = needsSecondRead
         secondReadRetries = 0
         if needsSecondRead { scheduleScan(after: Self.secondReadDelay) }
+        count(tally.noteRead(new: read, empty: empty))
+    }
+
+    /// Sets the tally's line to be written when what was just counted is the first thing since the last line. The
+    /// line is numbers alone (`WatcherEventTally`), so it goes to the log as the other lines here do.
+    private func count(_ isFirstSinceTheLastLine: Bool) {
+        guard isFirstSinceTheLastLine else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + WatcherEventTally.reportDelay) { [weak self] in
+            guard let self else { return }
+            if let line = self.tally.report() { self.log(line) }
+        }
     }
 
     /// Diagnostics go to the unified log, readable with:
