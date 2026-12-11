@@ -325,4 +325,50 @@ final class SpeechSynthesisTests: XCTestCase {
         XCTAssertGreaterThan(reported.first?.0 ?? 0, 0)
         XCTAssertEqual(reported.first?.1, false, "this voice had not been measured yet")
     }
+
+    // MARK: - A word spoken to be a part of a made sound (sound editor phase 2, Task 8)
+
+    func testARealWordIsSpokenAsSamplesAndIsTrimmedAndLevelled() async throws {
+        try installed(daniel)
+        let p = player()
+        let spoken = try await p.renderWord("database", voiceIdentifier: daniel).get()
+        XCTAssertEqual(spoken.channelCount, 2)
+        XCTAssertEqual(spoken.channels[0], spoken.channels[1])
+        XCTAssertTrue(Loudness.isAudible(peak: spoken.peak))
+        XCTAssertGreaterThan(spoken.duration, 0.2)
+        XCTAssertLessThan(spoken.duration, 5)
+        XCTAssertFalse(p.isPlayingAlert, "speaking a word is not an alert")
+        XCTAssertEqual(p.speakerOccupant, 0, "and is not on the synthesizer an alert speaks with")
+
+        let shaped = try SoundWord.shaped(spoken).get()
+        XCTAssertEqual(shaped.peak, SoundJoin.levelledPeak, accuracy: 1e-4)
+        XCTAssertLessThanOrEqual(shaped.frameCount, spoken.frameCount)
+        XCTAssertGreaterThan(shaped.duration, 0.2)
+        // What was spoken joins with a pattern as a sound does.
+        let pattern = PulseDesign.presets[0].design.render()
+        let joined = try SoundJoin.join([.audio(pattern), .audio(shaped)]).get()
+        XCTAssertEqual(joined.frameCount, pattern.frameCount + shaped.frameCount)
+    }
+
+    func testAVoiceThatDoesNotFinishInTimeIsGivenUpAndTheNextWordIsStillSpoken() async throws {
+        try installed(daniel)
+        let p = player()
+        p.wordStallTimeout = 0
+        let late = await p.renderWord("database", voiceIdentifier: daniel)
+        XCTAssertEqual(late, .failure(.timedOut))
+        p.wordStallTimeout = SoundWord.Limits.mostSeconds
+        let spoken = try await p.renderWord("down", voiceIdentifier: daniel).get()
+        XCTAssertTrue(Loudness.isAudible(peak: spoken.peak))
+    }
+
+    func testAWordIsGivenUpWhenAnAlertBeginsWhileItIsBeingSpoken() async throws {
+        try installed(daniel)
+        let p = player()
+        let word = Task { await p.renderWord("the database is down again tonight", voiceIdentifier: self.daniel) }
+        await Task.yield()
+        try p.play(sound: "Glass", ruleGainDB: 0)
+        let spoken = await word.value
+        XCTAssertEqual(spoken, .failure(.alertPlaying))
+        XCTAssertTrue(p.isPlayingAlert, "the alert is as it was")
+    }
 }
