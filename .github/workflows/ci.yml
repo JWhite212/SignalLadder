@@ -117,7 +117,7 @@ jobs:
         shell: bash
         run: |
           sleep 10
-          report=$(ls -t "$HOME"/Library/Logs/DiagnosticReports/xctest*.ips 2>/dev/null | head -1)
+          report=$(ls -t "$HOME"/Library/Logs/DiagnosticReports/xctest*.ips "$HOME"/Library/Logs/DiagnosticReports/Retired/xctest*.ips 2>/dev/null | head -1)
           [ -n "$report" ] || { echo "no crash report"; exit 0; }
           python3 - "$report" <<'PY'
           import json, sys
