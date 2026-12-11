@@ -375,8 +375,12 @@ A tick means it shipped in 1.3.0. Beside each item is what has been seen of it i
 - [x] Conditions on time of day, screen lock and how often an app is sending. Seen in the app only as far as the menu and its three items being there: none has been seen to match a real notification, and a locked screen matched nothing on the one Mac it was measured on
 - [x] The Night watch design: a navy popover on a click of the icon with the menu on a right-click, the escalation panel and the ladder in tier colours, and a fault drawn with a line and not in orange. Seen in the app in part: the popover was opened there on macOS 27.3, and the capsule and the panel have been seen only in windows drawn by their own code
 
-**Later** (ideas, not yet planned in detail)
-- [ ] A sound editor: trim, cut, repeat and fade a sound, hear it as the rule would play it, and be warned when it would make a poor alert. Planned in [`docs/dev/plans/`](docs/dev/plans/2026-11-26-m8-sound-editor.md), not built
+**1.4** (built on `main`, not released)
+
+A tick will mean it shipped in 1.4. Beside each item is what has been seen of it in the app.
+
+- [ ] A sound editor, opened with **Edit Sound…** in the rule editor: trim, cut, repeat and fade a sound, hear it as the rule would play it, and be warned when it would make a poor alert. Built and tested. Its window has been read in the app through the Accessibility API; a save has not been tried there, and it has not been seen
+- [ ] **Make a Sound…**, which makes a sound from nothing as a pattern of pulses, with a more urgent pattern to start from for each later tier. Built and tested. On macOS 27.3, **Play** and **Make** were pressed through the Accessibility API from the first alert, the repeat and a last alert, and each made its sound and set only its own step's. No made sound has been heard, and the sheet has not been seen
 
 The [changelog](CHANGELOG.md) records what changed in each release. Design notes and milestone plans live in [`docs/dev/`](docs/dev/).
 
