@@ -1056,11 +1056,15 @@ public final class AlertPlayer {
             // the next word is spoken on a new one, and this one is kept for ten seconds more. Measured 2026-12-11: a
             // word written to one just stopped was sometimes never spoken (macOS 27.3), and one let go just after a
             // stop crashed the process inside the speech framework (macOS 15 and 27.3, signal 11).
+            // Nor is one let go just after it has spoken: the delegate's word that an utterance is over can come
+            // before the framework has finished with the synthesizer, and a player may be let go as soon as its word
+            // is back (a test's is; CI's macOS 26 job died there, 2026-12-11). So every end keeps it ten seconds.
+            let keep = { DispatchQueue.main.asyncAfter(deadline: .now() + 10) { _ = synthesizer } }
             let stop = { [weak self] in
                 synthesizer.stopSpeaking(at: .immediate)
                 synthesizer.delegate = nil
                 if self?.wordSpeaker === synthesizer { self?.wordSpeaker = nil }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { _ = synthesizer }
+                keep()
             }
             endWordInFlight = {
                 guard done.set() else { return false }
@@ -1075,6 +1079,7 @@ public final class AlertPlayer {
             // utterance is over (macOS 27.3, measured 2026-12-11, where no empty buffer ever comes). Either ends it.
             let finish = {
                 guard done.set() else { return }
+                keep()
                 Self.append(converter.flush(), to: &samples)
                 continuation.resume(returning: unconverted ? .failure(.voiceUnplayable) : .success(samples))
             }
