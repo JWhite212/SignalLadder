@@ -22,12 +22,20 @@ public struct PulseDesignControls: Equatable, Sendable {
     public let isMaking: Bool
     /// What the checks say of the pattern as last rendered.
     public let findings: [SoundFinding]
+    /// There is a sound to play and to make: the last render came to one. It did not when the parts were refused, and
+    /// then nothing is played or made, since what would be is not what the sheet shows.
+    public let hasRender: Bool
+    /// A sound that was added as a part is still being read, so what was rendered is the parts without it.
+    public let isReadingAPart: Bool
 
-    public init(isRendering: Bool, verdict: SoundSaveNaming.Verdict, isMaking: Bool, findings: [SoundFinding]) {
+    public init(isRendering: Bool, verdict: SoundSaveNaming.Verdict, isMaking: Bool, findings: [SoundFinding],
+                hasRender: Bool = true, isReadingAPart: Bool = false) {
         self.isRendering = isRendering
         self.verdict = verdict
         self.isMaking = isMaking
         self.findings = findings
+        self.hasRender = hasRender
+        self.isReadingAPart = isReadingAPart
     }
 
     /// What making a sound under `typed` would do: the same answer Save as New gives for it.
@@ -43,7 +51,7 @@ public struct PulseDesignControls: Equatable, Sendable {
     /// Whether the pattern as last rendered would be heard as an alert.
     private var canBeHeard: Bool { !findings.contains { $0.kind == .nothingToHear } }
 
-    public var canPlay: Bool { !isRendering && canBeHeard }
+    public var canPlay: Bool { !isRendering && !isReadingAPart && hasRender && canBeHeard }
 
     // MARK: - Make
 
@@ -56,7 +64,7 @@ public struct PulseDesignControls: Equatable, Sendable {
 
     public var canMake: Bool {
         guard case .free = verdict else { return false }
-        return !isRendering && !isMaking && blockingFindings.isEmpty
+        return !isRendering && !isReadingAPart && hasRender && !isMaking && blockingFindings.isEmpty
     }
 
     /// The sentence beside the name field that says what is wrong with the name, or nil for one that is free. A name

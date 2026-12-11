@@ -43,6 +43,12 @@ public struct PulseDesignerState: Equatable, Sendable {
     public private(set) var typedName: String
     /// Whether the person has typed in the name field, after which it is no longer made again from the suggestion.
     public private(set) var nameIsEdited = false
+    /// The parts the sound is made of, in order (Task 7): the pattern alone until a part is added.
+    public private(set) var parts = SoundJoinParts()
+    /// The sounds that are taken, as they were last handed in, which a name suggested after the parts change is made
+    /// among.
+    private var ownSounds: Set<String>
+    private var macOSSounds: Set<String>
 
     /// A sheet opened for `role`, with the name suggested for it among the sounds that are taken. Until the sounds that
     /// are taken are known they are handed in empty and `refreshSuggestion` is called when they are.
@@ -50,6 +56,8 @@ public struct PulseDesignerState: Equatable, Sendable {
         self.role = role
         design = Self.pattern(startingFrom: Self.openingPreset, for: role)
         askedCount = design.count
+        self.ownSounds = ownSounds
+        self.macOSSounds = macOSSounds
         typedName = Self.suggestedName(for: role, ownSounds: ownSounds, macOSSounds: macOSSounds)
     }
 
@@ -148,9 +156,10 @@ public struct PulseDesignerState: Equatable, Sendable {
     // MARK: - The name
 
     /// The name suggested for the step among the sounds that are taken: the sheet's base name, with the step's word.
-    public static func suggestedName(for role: AlertEditing.Role, ownSounds: Set<String>, macOSSounds: Set<String>) -> String {
-        SoundSaveNaming.suggestedName(forMadeSound: PulseDesignText.baseName, role: role, ownSounds: ownSounds,
-                                      macOSSounds: macOSSounds)
+    public static func suggestedName(for role: AlertEditing.Role, ownSounds: Set<String>, macOSSounds: Set<String>,
+                                     joined: Bool = false) -> String {
+        SoundSaveNaming.suggestedName(forMadeSound: joined ? PulseDesignText.joinedBaseName : PulseDesignText.baseName,
+                                      role: role, ownSounds: ownSounds, macOSSounds: macOSSounds)
     }
 
     /// The name has been typed in. From now on it is the person's.
@@ -162,7 +171,45 @@ public struct PulseDesignerState: Equatable, Sendable {
     /// The sounds that are taken have been listed again: a name that has not been typed is the suggestion for them. A
     /// name that has been typed is not touched.
     public mutating func refreshSuggestion(ownSounds: Set<String>, macOSSounds: Set<String>) {
+        self.ownSounds = ownSounds
+        self.macOSSounds = macOSSounds
+        suggestAgain()
+    }
+
+    /// The name suggested for what the parts are now, unless one has been typed: the pattern alone is a pulse, and
+    /// anything else is a joined sound and is called one.
+    private mutating func suggestAgain() {
         guard !nameIsEdited else { return }
-        typedName = Self.suggestedName(for: role, ownSounds: ownSounds, macOSSounds: macOSSounds)
+        typedName = Self.suggestedName(for: role, ownSounds: ownSounds, macOSSounds: macOSSounds,
+                                       joined: !parts.isPatternAlone)
+    }
+
+    // MARK: - The parts
+
+    /// Every change to the parts is made here, so that a name that was not typed follows what the parts are.
+    private mutating func changeParts<Value>(_ change: (inout SoundJoinParts) -> Value) -> Value {
+        let value = change(&parts)
+        suggestAgain()
+        return value
+    }
+
+    /// Adds a sound as the last part, and returns the part's number, or nil when no more may be added.
+    @discardableResult
+    public mutating func addSound(_ name: String) -> Int? { changeParts { $0.addSound(name) } }
+
+    @discardableResult
+    public mutating func addSilence() -> Int? { changeParts { $0.addSilence() } }
+
+    @discardableResult
+    public mutating func addPattern() -> Int? { changeParts { $0.addPattern() } }
+
+    public mutating func removePart(_ id: Int) { changeParts { $0.remove(id) } }
+
+    public mutating func movePartUp(_ id: Int) { changeParts { $0.moveUp(id) } }
+
+    public mutating func movePartDown(_ id: Int) { changeParts { $0.moveDown(id) } }
+
+    public mutating func setSilenceSeconds(_ seconds: Double, for id: Int) {
+        changeParts { $0.setSilenceSeconds(seconds, for: id) }
     }
 }

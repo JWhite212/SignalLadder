@@ -30,6 +30,10 @@ public enum PulseDesignText {
     /// "Pulse repeat". It is a name every check on a name passes, which a test keeps.
     public static let baseName = "Pulse"
 
+    /// What a sound made of more than the pattern is called before the step's word and a number: "Joined",
+    /// "Joined repeat". A name every check on a name passes, which a test keeps.
+    public static let joinedBaseName = "Joined"
+
     /// Steps the pattern to a more urgent one, as the later steps of a ladder open on.
     public static let moreUrgent = "More urgent"
 
@@ -88,6 +92,94 @@ public enum PulseDesignText {
             return "\(text) millisecond\(text == "1" ? "" : "s")"
         }
         let text = NumberText.plain((milliseconds / 10).rounded() / 100)
+        return "\(text) second\(text == "1" ? "" : "s")"
+    }
+
+    // MARK: - The parts
+
+    /// Above the list of parts.
+    public static let partsLabel = "Parts"
+
+    /// Said once under the list: what a join is, and that it is never a layer (Ruling 4).
+    public static let partsNote = "The parts play one after another, each at the same level. "
+        + "Nothing plays over anything else."
+
+    /// What the sheet's own pattern is called in the list.
+    public static let patternPartName = "This pattern"
+
+    /// What a part is called in the list: the pattern, a sound by its name, or a silence with its length.
+    public static func partName(_ part: SoundJoin.Part) -> String {
+        switch part {
+        case .pattern: return patternPartName
+        case .sound(let name): return name
+        case .silence(let seconds): return "Silence, \(duration(seconds))"
+        }
+    }
+
+    /// The menu that adds a sound as a part, and the two headings its sounds are under.
+    public static let addSound = "Add Sound"
+    public static let yourSounds = "Your sounds"
+    public static let macOSSounds = "macOS sounds"
+    public static let addSilence = "Add Silence"
+    public static let addPattern = "Add Pattern"
+
+    /// What VoiceOver calls the three buttons of a part, which are drawn as symbols, and what their help says.
+    public static func moveUp(_ part: SoundJoin.Part) -> String { "Move \(partName(part)) earlier" }
+    public static func moveDown(_ part: SoundJoin.Part) -> String { "Move \(partName(part)) later" }
+    public static func remove(_ part: SoundJoin.Part) -> String { "Remove \(partName(part))" }
+
+    /// What VoiceOver calls the control that sets a silence's length.
+    public static let silenceLengthAccessibilityLabel = "How long the silence lasts"
+
+    /// A silence's length as it is set.
+    public static func silenceValue(_ seconds: Double) -> String { duration(seconds) }
+
+    /// Said when no more parts may be added.
+    public static var partsFull: String { "A sound has \(SoundJoin.Limits.mostParts) parts at most." }
+
+    /// Said while a sound that was added is being read.
+    public static func readingPart(_ name: String) -> String { "Reading “\(name)”…" }
+
+    /// Said when the pattern is not one of the parts, beside its controls, which are then off.
+    public static let patternNotAPart = "The pattern is not one of the parts. Add it to change it."
+
+    /// Why a sound was not added as a part. Nothing was written, and the list is as it was.
+    public static func partNotAdded(_ name: String, _ failure: SoundPartFailure) -> String {
+        switch failure {
+        case .gone:
+            return "“\(name)” cannot be found, so it was not added."
+        case .tooLong:
+            return "“\(name)” is longer than \(longestSecondsText), so it was not added."
+        case .unreadable(let reason):
+            guard !reason.isEmpty else { return "“\(name)” could not be read, so it was not added." }
+            return sentence("“\(name)” could not be read, so it was not added: \(reason)")
+        }
+    }
+
+    /// Why the parts do not come to a sound, which is said in place of a length and stops Play and Make.
+    public static func joinFailure(_ failure: PulseJoinFailure, parts: [SoundJoin.Part]) -> String {
+        func name(_ index: Int) -> String { parts.indices.contains(index) ? partName(parts[index]) : "A part" }
+        switch failure {
+        case .notRead(let sound):
+            return "“\(sound)” has not been read, so it cannot be a part. Remove it."
+        case .join(.noParts):
+            return "There are no parts. Add one to make a sound."
+        case .join(.onlySilence):
+            return "Every part is a silence, so there is nothing to hear. Add a sound or the pattern."
+        case .join(.nothingToHear(let part)):
+            return "There is nothing to hear in “\(name(part))”, so it cannot be a part. Remove it."
+        case .join(.notANumber(let part)):
+            return "“\(name(part))” could not be read as sound, so it cannot be a part. Remove it."
+        case .join(.tooLong(let frames)):
+            let came = NumberText.plain((SampleBuffer.seconds(frames: frames) * 10).rounded(.up) / 10)
+            return "The parts come to \(came) seconds, and a sound may be \(longestSecondsText) at most. "
+                + "Remove a part or shorten a silence."
+        }
+    }
+
+    /// The longest a sound may be, as it is said: "30 seconds".
+    private static var longestSecondsText: String {
+        let text = NumberText.plain(SampleBuffer.seconds(frames: SoundJoin.Limits.longestFrames))
         return "\(text) second\(text == "1" ? "" : "s")"
     }
 
