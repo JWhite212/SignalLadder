@@ -176,7 +176,7 @@ final class PulseDesignerPartsTests: XCTestCase {
     func testTheButtonsOfAPartSayWhichPartAndWhichWay() {
         XCTAssertEqual(Text.moveUp(.sound("Glass"), position: 2, of: 4), "Move Glass, part 2 of 4, earlier")
         XCTAssertEqual(Text.moveDown(.pattern, position: 1, of: 2), "Move This pattern, part 1 of 2, later")
-        XCTAssertEqual(Text.remove(.silence(seconds: 1), position: 3, of: 3), "Remove Silence, 1 second, part 3 of 3,")
+        XCTAssertEqual(Text.remove(.silence(seconds: 1), position: 3, of: 3), "Remove Silence, 1 second, part 3 of 3")
         XCTAssertEqual(Text.silenceLengthAccessibilityLabel(position: 3, of: 3), "Length of the silence that is part 3 of 3")
     }
 

@@ -119,11 +119,11 @@ struct PulseDesignerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let seconds = entry.part.silenceSeconds {
                 // A stepper says its value to VoiceOver as a bare number, so it is given its value in its unit.
+                // Its label is not drawn, and is what VoiceOver calls it: a second name given beside it is read after it.
                 Stepper(PulseDesignText.silenceLengthAccessibilityLabel(position: place, of: count),
                         value: Binding(get: { seconds }, set: { model.setSilenceSeconds($0, for: entry.id) }),
                         in: SoundJoin.Limits.silenceSeconds, step: SoundJoin.Limits.silenceStepSeconds)
                     .labelsHidden()
-                    .accessibilityLabel(PulseDesignText.silenceLengthAccessibilityLabel(position: place, of: count))
                     .accessibilityValue(PulseDesignText.silenceValue(seconds))
             }
             Button { model.movePartUp(entry.id) } label: { Image(systemName: "chevron.up") }

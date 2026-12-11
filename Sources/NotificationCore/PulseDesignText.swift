@@ -127,11 +127,11 @@ public enum PulseDesignText {
     /// Each says which part by its place as well as its name, since a sound may be a part twice and two silences
     /// may be the same length, and a name alone would not tell their rows apart.
     public static func moveUp(_ part: SoundJoin.Part, position: Int, of count: Int) -> String {
-        "Move \(placed(part, position, count)) earlier"
+        "Move \(placed(part, position, count)), earlier"
     }
 
     public static func moveDown(_ part: SoundJoin.Part, position: Int, of count: Int) -> String {
-        "Move \(placed(part, position, count)) later"
+        "Move \(placed(part, position, count)), later"
     }
 
     public static func remove(_ part: SoundJoin.Part, position: Int, of count: Int) -> String {
@@ -145,7 +145,7 @@ public enum PulseDesignText {
 
     /// A part with its place: "Glass, part 2 of 4".
     private static func placed(_ part: SoundJoin.Part, _ position: Int, _ count: Int) -> String {
-        "\(partName(part)), part \(position) of \(count),"
+        "\(partName(part)), part \(position) of \(count)"
     }
 
     /// A silence's length as it is set.

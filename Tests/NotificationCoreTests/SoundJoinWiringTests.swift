@@ -137,7 +137,9 @@ final class SoundJoinWiringTests: XCTestCase {
             XCTAssertEqual(count(".help(PulseDesignText.\(name)(entry.part, position: place, of: count))", in: view), 1, name)
         }
         XCTAssertTrue(view.contains("let place = list.position(of: entry.id) ?? 1"))
-        XCTAssertTrue(view.contains(".accessibilityLabel(PulseDesignText.silenceLengthAccessibilityLabel(position: place, of: count))"))
+        XCTAssertTrue(view.contains("Stepper(PulseDesignText.silenceLengthAccessibilityLabel(position: place, of: count),"))
+        XCTAssertFalse(view.contains(".accessibilityLabel(PulseDesignText.silenceLengthAccessibilityLabel"),
+                       "the hidden label names it, and a second name beside it was read as well")
         XCTAssertTrue(view.contains(".accessibilityValue(PulseDesignText.silenceValue(seconds))"))
     }
 }
