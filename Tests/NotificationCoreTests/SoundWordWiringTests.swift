@@ -135,7 +135,8 @@ final class SoundWordWiringTests: XCTestCase {
     func testTheWordRowAddsOnItsButtonAndOnReturnAndReturnThereDoesNotMakeTheSound() throws {
         let view = try view()
         XCTAssertEqual(count("model.addWord()", in: view), 2, "the button, and Return in the field")
-        XCTAssertTrue(view.contains(".onSubmit { model.addWord() }"))
+        XCTAssertTrue(view.contains(".onSubmit { if model.typedWord.isEmpty { make() } else { model.addWord() } }"),
+                      "with nothing typed, Return in the word's field makes the sound, as it does in the name's")
         XCTAssertEqual(count(".disabled(!model.canAddWord)", in: view), 1)
         XCTAssertEqual(count(".focused($wordHasFocus)", in: view), 1)
         XCTAssertTrue(view.contains(".keyboardShortcut(wordHasFocus && !model.typedWord.isEmpty ? nil : .defaultAction)"))

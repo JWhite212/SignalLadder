@@ -137,7 +137,9 @@ struct PulseDesignerView: View {
                     .frame(maxWidth: 180)
                     .accessibilityLabel(PulseDesignText.wordAccessibilityLabel)
                     .focused($wordHasFocus)
-                    .onSubmit { model.addWord() }
+                    // A field with the keyboard takes Return before the default button does (seen in the app), so with
+                    // nothing typed here Return makes the sound from this field too.
+                    .onSubmit { if model.typedWord.isEmpty { make() } else { model.addWord() } }
                 Picker(PulseDesignText.wordVoiceLabel,
                        selection: Binding(get: { model.wordVoice }, set: { model.setWordVoice($0) })) {
                     ForEach(model.voices) { Text(EditorText.voiceChoice(name: $0.name, language: $0.language)).tag($0.id) }
