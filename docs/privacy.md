@@ -156,7 +156,7 @@ SignalLadder writes to the macOS unified log, under the subsystem `com.jamiewhit
 
 | Category | What it records |
 | -------- | --------------- |
-| `watcher` | Whether it attached to Notification Centre, and the process ID it attached to. Retry delays. Accessibility error codes. When a banner has no readable text, the banner's type (its subrole) |
+| `watcher` | Whether it attached to Notification Centre, and the process ID it attached to. Retry delays. Accessibility error codes. When a banner has no readable text, the banner's type (its subrole). A count, at most once every ten seconds while banners are arriving, of the accessibility events Notification Centre sent by kind, the reads made, and the banners read or found without text: numbers only, with no text, app or identifier |
 | `speech` | How many milliseconds a spoken alert took to start, and whether its voice had been measured yet. Two fixed sentences, for a line that produced no audio or did not finish in time |
 | `hotkey` | Only if the acknowledge hotkey could not be set up: one of two fixed sentences, and the status code macOS returned |
 | `quit` | One line for every quit SignalLadder is asked about, a log out and a restart included: the four characters of the quit's reason code, or none, and the age of any power-off notice, or none |
