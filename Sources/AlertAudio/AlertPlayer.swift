@@ -185,6 +185,9 @@ public final class AlertPlayer {
     /// The synthesizer a word is spoken on to be a part of a made sound (sound editor phase 2 plan, Ruling 13), also
     /// held. Its own, so that an alert's speech never waits behind a word and a word never waits behind a measurement.
     private var wordSpeaker: AVSpeechSynthesizer?
+    /// Ends the word that is being spoken, if one is: a new word does this first, so that a word no one waits on any
+    /// more (its sheet has closed) is never ahead of it on the synthesizer, and its stop never takes the new word too.
+    private var endWordInFlight: (() -> Void)?
     /// How long a voice is given to speak a word before the word is given up.
     var wordStallTimeout: TimeInterval = SoundWord.Limits.mostSeconds
     /// Each voice's peak, from one silent render of `calibrationPhrase`.
@@ -1027,6 +1030,8 @@ public final class AlertPlayer {
             synthesizer = AVSpeechSynthesizer()
             wordSpeaker = synthesizer
         }
+        endWordInFlight?()
+        endWordInFlight = nil
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
         let converter = SpeechConverter()
@@ -1034,6 +1039,11 @@ public final class AlertPlayer {
         let timeout = wordStallTimeout
         let spoken: Result<[Float], SoundWord.Failure> = await withCheckedContinuation { continuation in
             let done = Flag()
+            endWordInFlight = {
+                guard done.set() else { return }
+                synthesizer.stopSpeaking(at: .immediate)
+                continuation.resume(returning: .failure(.timedOut))
+            }
             var samples: [Float] = []
             var unconverted = false
             synthesizer.write(utterance) { [weak self] buffer in

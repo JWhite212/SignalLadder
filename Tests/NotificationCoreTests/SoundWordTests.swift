@@ -150,9 +150,12 @@ final class SoundWordTests: XCTestCase {
         let word = spoken(lead: 0, frames: 700, tail: 0, peak: 0.8)
         XCTAssertEqual(try parts.pieces(pattern: pattern, sounds: [:], words: [id: word]).get(), [.audio(pattern), .audio(word)])
         XCTAssertEqual(parts.pieces(pattern: pattern, sounds: [:], words: [id + 1: word]),
-                       .failure(SoundJoinParts.MissingSound(name: "database")))
+                       .failure(SoundJoinParts.MissingSound(name: "")), "and what was typed is not what it is called")
         XCTAssertEqual(parts.pieces(pattern: pattern, sounds: ["database": word]),
-                       .failure(SoundJoinParts.MissingSound(name: "database")), "a sound of the word's name is not the word")
+                       .failure(SoundJoinParts.MissingSound(name: "")), "a sound of the word's name is not the word")
+        XCTAssertEqual(parts.wordKeys, [id])
+        parts.remove(id)
+        XCTAssertEqual(parts.wordKeys, [])
     }
 
     func testTheRenderOfPartsWithAWordIsThePatternAndThenTheWord() throws {
@@ -163,8 +166,11 @@ final class SoundWordTests: XCTestCase {
         let made = try PulseDesignRendering.render(design, parts: parts, sounds: [:], words: [id: word], ruleGainDB: 0).get()
         XCTAssertEqual(made.samples.frameCount, design.frameCount + 9600)
         XCTAssertEqual(Array(made.samples.channels[0].suffix(9600)), word.channels[0])
-        XCTAssertEqual(PulseDesignRendering.render(design, parts: parts, sounds: [:], ruleGainDB: 0),
-                       .failure(.notRead(name: "database")))
+        let unspoken = PulseDesignRendering.render(design, parts: parts, sounds: [:], ruleGainDB: 0)
+        XCTAssertEqual(unspoken, .failure(.notRead(name: "")))
+        let said = PulseDesignText.joinFailure(.notRead(name: ""), parts: parts.parts)
+        XCTAssertEqual(said, "A word has not been spoken, so it cannot be a part. Remove it.")
+        XCTAssertFalse(said.contains("database"), "the word is not said back")
     }
 
     func testASheetWithAWordSuggestsTheNameOfAJoinedSound() {

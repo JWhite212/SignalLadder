@@ -350,6 +350,29 @@ final class SpeechSynthesisTests: XCTestCase {
         XCTAssertEqual(joined.frameCount, pattern.frameCount + shaped.frameCount)
     }
 
+    func testAWordFromAVoiceAtAnotherRateIsBroughtToTheRateOfEverySoundWhole() async throws {
+        try installed(eddy)
+        let p = player()
+        let spoken = try await p.renderWord("database", voiceIdentifier: eddy).get()
+        XCTAssertEqual(spoken.channelCount, 2)
+        XCTAssertEqual(spoken.channels[0], spoken.channels[1])
+        XCTAssertTrue(Loudness.isAudible(peak: spoken.peak))
+        XCTAssertGreaterThan(spoken.duration, 0.2, "at 48 kHz it is as long as it was said, and not a third of it")
+        XCTAssertLessThan(spoken.duration, 5)
+        XCTAssertEqual(try SoundWord.shaped(spoken).get().peak, SoundJoin.levelledPeak, accuracy: 1e-4)
+    }
+
+    func testAWordNoOneWaitsOnIsEndedWhenAnotherIsBegunAndTheNewOneIsSpoken() async throws {
+        try installed(daniel)
+        let p = player()
+        let first = Task { await p.renderWord("the database is down again tonight", voiceIdentifier: self.daniel) }
+        await Task.yield()
+        let second = try await p.renderWord("down", voiceIdentifier: daniel).get()
+        XCTAssertTrue(Loudness.isAudible(peak: second.peak))
+        let ended = await first.value
+        XCTAssertEqual(ended, .failure(.timedOut), "the first was given up for the second")
+    }
+
     func testAVoiceThatDoesNotFinishInTimeIsGivenUpAndTheNextWordIsStillSpoken() async throws {
         try installed(daniel)
         let p = player()

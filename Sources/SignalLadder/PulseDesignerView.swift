@@ -360,8 +360,8 @@ struct PulseDesignerView: View {
                 .disabled(model.isMaking)
             Button(model.isMaking ? PulseDesignText.making : PulseDesignText.make) { make() }
                 // Not the default while a word is being typed: a button's shortcut is met before a field's own, and
-                // Return there is for the word.
-                .keyboardShortcut(wordHasFocus ? nil : .defaultAction)
+                // Return there is for the word. With nothing typed there, Return makes the sound as ever.
+                .keyboardShortcut(wordHasFocus && !model.typedWord.isEmpty ? nil : .defaultAction)
                 .disabled(!controls.canMake)
         }
     }

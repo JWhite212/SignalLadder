@@ -175,6 +175,13 @@ public struct SoundJoinParts: Equatable, Sendable {
 
     public var hasPattern: Bool { parts.contains(.pattern) }
 
+    /// The numbers the words that are parts are kept under.
+    public var wordKeys: Set<Int> {
+        var keys: Set<Int> = []
+        for case .word(let spoken) in parts { keys.insert(spoken.key) }
+        return keys
+    }
+
     /// The names of the sounds that are parts, each once, in the order they are first met.
     public var soundNames: [String] {
         var names: [String] = []
@@ -290,7 +297,8 @@ public struct SoundJoinParts: Equatable, Sendable {
                 guard let samples = sounds[name] else { return .failure(MissingSound(name: name)) }
                 pieces.append(.audio(samples))
             case .word(let spoken):
-                guard let samples = words[spoken.key] else { return .failure(MissingSound(name: spoken.text)) }
+                // Named by nothing: what was typed is never put in a sentence.
+                guard let samples = words[spoken.key] else { return .failure(MissingSound(name: "")) }
                 pieces.append(.audio(samples))
             }
         }

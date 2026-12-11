@@ -26,6 +26,9 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertTrue(open.contains("let voices = availableVoices"), "the voices are the rule editor's own list")
         XCTAssertTrue(open.contains("AlertEditing.speechVoice(for: role, in: $0)"))
         XCTAssertTrue(open.contains("voices: voices, startingVoice: starting,"))
+        XCTAssertTrue(open.contains("let own = rules.first { $0.id == id }.flatMap { AlertEditing.speechVoice(for: role, in: $0) }"))
+        XCTAssertTrue(open.contains("let starting = voices.contains { $0.id == own } ? own ?? defaultVoice : defaultVoice"),
+                      "the step's voice when it is installed, and otherwise the Mac's own")
     }
 
     func testTheWordIsSpokenByThePlayerOnceAndOnlyTheNewestIsTaken() throws {
@@ -54,6 +57,11 @@ final class SoundWordWiringTests: XCTestCase {
         let added = try position(of: "editParts { $0.addWord(text, voiceName: voiceName) }", in: take)
         XCTAssertLessThan(success, kept)
         XCTAssertLessThan(kept, added, "the render that the new part asks for finds what was spoken")
+        let cleared = try position(of: "if SoundWord.text(typedWord) == .success(text) { typedWord = \"\" }", in: take)
+        XCTAssertTrue(success < cleared && cleared < failure, "the field is emptied when the word is a part, and only of that word")
+        XCTAssertFalse(String(take[failure...]).contains("typedWord"), "a word that was not added is left in the field")
+        let remove = try body(of: "func removePart(_ id: Int) {", in: model)
+        XCTAssertTrue(remove.contains("partWords = partWords.filter { kept.contains($0.key) }"), "what was spoken for a part that is gone is let go")
         XCTAssertLessThan(added, failure)
         XCTAssertEqual(count("$0.addWord(", in: model), 1)
         XCTAssertFalse(String(take[failure...]).contains("partWords["))
@@ -79,6 +87,7 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("say(PulseDesignText.wordNotAdded(failure))"))
         // The field is emptied once the word is a part, and when the sheet goes away.
         XCTAssertEqual(count("typedWord = \"\"", in: model), 3, "where it starts, once it is a part, and when the sheet closes")
+        XCTAssertEqual(count("typedWord =", in: model), 4, "and where it is typed")
         let closed = try body(of: "func sheetClosed() {", in: model)
         for line in ["wordTickets.cancelAll()", "isSpeakingWord = false", "partWords = [:]", "typedWord = \"\""] {
             XCTAssertTrue(closed.contains(line), line)
@@ -103,7 +112,11 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertEqual(count("calibratorSynthesizer()", in: render), 0, "nor the one voices are measured on")
         XCTAssertTrue(render.contains("wordSpeaker = synthesizer"))
         XCTAssertTrue(render.contains("if self?.isPlayingAlert == true {"), "an alert that begins ends it")
-        XCTAssertEqual(count("synthesizer.stopSpeaking(at: .immediate)", in: render), 3, "an alert, too long, and too late")
+        XCTAssertEqual(count("synthesizer.stopSpeaking(at: .immediate)", in: render), 4, "an alert, too long, too late, and a newer word")
+        XCTAssertLessThan(try position(of: "endWordInFlight?()", in: render), try position(of: "let utterance = AVSpeechUtterance(", in: render),
+                          "a word no one waits on is ended before the next is begun")
+        XCTAssertEqual(count("continuation.resume(", in: render), 5, "each of them and the end of the word, each behind the one flag")
+        XCTAssertEqual(count("done.set()", in: render), 5)
         XCTAssertTrue(render.contains("DispatchQueue.main.asyncAfter(deadline: .now() + timeout)"))
         for call in ["beginAlert(", "scheduleSpeech(", "occupySpeaker(", "engine.", "setSpeechGain("] {
             XCTAssertEqual(count(call, in: render), 0, "\(call): nothing is played")
@@ -119,7 +132,7 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertTrue(view.contains(".onSubmit { model.addWord() }"))
         XCTAssertEqual(count(".disabled(!model.canAddWord)", in: view), 1)
         XCTAssertEqual(count(".focused($wordHasFocus)", in: view), 1)
-        XCTAssertTrue(view.contains(".keyboardShortcut(wordHasFocus ? nil : .defaultAction)"))
+        XCTAssertTrue(view.contains(".keyboardShortcut(wordHasFocus && !model.typedWord.isEmpty ? nil : .defaultAction)"))
         XCTAssertTrue(view.contains(".accessibilityLabel(PulseDesignText.wordAccessibilityLabel)"))
         XCTAssertTrue(view.contains("if model.voices.isEmpty {"))
         XCTAssertTrue(view.contains("Text(PulseDesignText.noVoices)"))

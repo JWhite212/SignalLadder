@@ -302,7 +302,8 @@ final class PulseDesignerModel: ObservableObject {
         case .success(let samples):
             guard state.parts.canAdd else { return }
             partWords[state.parts.upcomingID] = samples
-            typedWord = ""
+            // Only the word that was spoken is cleared: one typed since is left.
+            if SoundWord.text(typedWord) == .success(text) { typedWord = "" }
             editParts { $0.addWord(text, voiceName: voiceName) }
         case .failure(let failure):
             say(PulseDesignText.wordNotAdded(failure))
@@ -311,7 +312,12 @@ final class PulseDesignerModel: ObservableObject {
 
     func addSilence() { editParts { $0.addSilence() } }
     func addPattern() { editParts { $0.addPattern() } }
-    func removePart(_ id: Int) { editParts { $0.removePart(id) } }
+    /// Removes a part. What was spoken for a word that is no longer a part is let go.
+    func removePart(_ id: Int) {
+        editParts { $0.removePart(id) }
+        let kept = state.parts.wordKeys
+        partWords = partWords.filter { kept.contains($0.key) }
+    }
     func movePartUp(_ id: Int) { editParts { $0.movePartUp(id) } }
     func movePartDown(_ id: Int) { editParts { $0.movePartDown(id) } }
     func setSilenceSeconds(_ seconds: Double, for id: Int) { editParts { $0.setSilenceSeconds(seconds, for: id) } }

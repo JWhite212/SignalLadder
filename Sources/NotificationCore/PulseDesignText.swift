@@ -231,6 +231,7 @@ public enum PulseDesignText {
         func name(_ index: Int) -> String { parts.indices.contains(index) ? partName(parts[index]) : "A part" }
         switch failure {
         case .notRead(let sound):
+            guard !sound.isEmpty else { return "A word has not been spoken, so it cannot be a part. Remove it." }
             return "“\(sound)” has not been read, so it cannot be a part. Remove it."
         case .join(.noParts):
             return "There are no parts. Add one to make a sound."

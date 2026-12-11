@@ -261,7 +261,7 @@ final class PulseDesignerWiringTests: XCTestCase {
         let view = try view()
         XCTAssertTrue(view.contains(".interactiveDismissDisabled(model.isMaking)"), "no closing over a make that is under way")
         XCTAssertTrue(view.contains(".keyboardShortcut(.cancelAction)"))
-        XCTAssertTrue(view.contains(".keyboardShortcut(wordHasFocus ? nil : .defaultAction)"),
+        XCTAssertTrue(view.contains(".keyboardShortcut(wordHasFocus && !model.typedWord.isEmpty ? nil : .defaultAction)"),
                       "Return makes the sound, but for while a word is being typed, when it adds the word")
         XCTAssertTrue(view.contains(".disabled(!controls.canMake)"))
         XCTAssertTrue(view.contains(".disabled(!controls.canPlay)"))
