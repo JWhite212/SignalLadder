@@ -109,6 +109,29 @@ jobs:
         shell: bash
         run: swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
 
+      # When the tests fail, the newest crash report of the test process is
+      # printed, so that a crash is read from the log and not guessed at. It
+      # holds stack frames and no test's text.
+      - name: Print a crash report, if the tests left one
+        if: failure()
+        shell: bash
+        run: |
+          sleep 10
+          report=$(ls -t "$HOME"/Library/Logs/DiagnosticReports/xctest*.ips 2>/dev/null | head -1)
+          [ -n "$report" ] || { echo "no crash report"; exit 0; }
+          python3 - "$report" <<'PY'
+          import json, sys
+          text = open(sys.argv[1]).read()
+          report = json.loads(text[text.index("\n") + 1:])
+          print(report.get("exception"))
+          images = report["usedImages"]
+          for thread in report["threads"]:
+              if thread.get("triggered"):
+                  print("queue", thread.get("queue"))
+                  for frame in thread["frames"][:40]:
+                      print("  ", images[frame["imageIndex"]].get("name"), frame.get("symbol", "?"))
+          PY
+
       # The configuration that ships, as Scripts/make-app.sh builds it. The
       # optimiser can warn where a debug build does not.
       - name: Build the release configuration

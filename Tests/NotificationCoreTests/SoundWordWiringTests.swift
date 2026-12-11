@@ -125,7 +125,8 @@ final class SoundWordWiringTests: XCTestCase {
         // macOS gives: 27.3 never sends the empty buffer.
         XCTAssertEqual(count("finish()", in: render), 2)
         XCTAssertTrue(render.contains("if finished === utterance { finish() }"))
-        XCTAssertTrue(render.contains("synthesizer.delegate = wordEnd"))
+        XCTAssertTrue(render.contains("synthesizer.delegate = Self.wordEnd"))
+        XCTAssertTrue(try player().contains("private static let wordEnd = WordEnd()"), "a kept synthesizer never outlives its delegate")
         XCTAssertTrue(try player().contains("AlertPlayer.onMain { self.onFinish?(utterance) }"))
         XCTAssertEqual(count("done.set()", in: render), 5)
         XCTAssertTrue(render.contains("DispatchQueue.main.asyncAfter(deadline: .now() + timeout)"))

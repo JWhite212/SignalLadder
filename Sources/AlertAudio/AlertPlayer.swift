@@ -199,7 +199,9 @@ public final class AlertPlayer {
             AlertPlayer.onMain { self.onFinish?(utterance) }
         }
     }
-    private let wordEnd = WordEnd()
+    /// One for the life of the process, so that a synthesizer never outlives the delegate it was given: a synthesizer
+    /// is kept past its player on purpose (see `renderWord`), and its delegate went with the player.
+    private static let wordEnd = WordEnd()
     /// How long a voice is given to speak a word before the word is given up.
     var wordStallTimeout: TimeInterval = SoundWord.Limits.mostSeconds
     /// Each voice's peak, from one silent render of `calibrationPhrase`.
@@ -1042,7 +1044,7 @@ public final class AlertPlayer {
             synthesizer = wordSpeaker
         } else {
             synthesizer = AVSpeechSynthesizer()
-            synthesizer.delegate = wordEnd
+            synthesizer.delegate = Self.wordEnd
             wordSpeaker = synthesizer
         }
         let utterance = AVSpeechUtterance(string: text)
@@ -1083,7 +1085,7 @@ public final class AlertPlayer {
                 Self.append(converter.flush(), to: &samples)
                 continuation.resume(returning: unconverted ? .failure(.voiceUnplayable) : .success(samples))
             }
-            wordEnd.onFinish = { finished in
+            Self.wordEnd.onFinish = { finished in
                 if finished === utterance { finish() }
             }
             synthesizer.write(utterance) { [weak self] buffer in
