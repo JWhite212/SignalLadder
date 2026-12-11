@@ -130,6 +130,35 @@ final class SoundWordWiringTests: XCTestCase {
         XCTAssertEqual(count("renderWord(", in: try player()), 1, "the player never speaks a word of its own accord")
     }
 
+    // MARK: - Every other utterance ends the same two ways
+
+    /// macOS 27.3 sends no last empty buffer, so an alert's line, a measurement and the speaker's warm-up each end on
+    /// the delegate's word too, through the delegate a word has and no second kind.
+    func testAnAlertsLineAMeasurementAndTheWarmUpEachEndOnTheLastBufferOrTheDelegatesWord() throws {
+        let player = try player()
+        let alert = try body(of: "private func startSpeech(_ text: String, voice: AVSpeechSynthesisVoice, rate: Float, pitchMultiplier: Float,",
+                             in: player)
+        let warm = try body(of: "private func warmSpeaker(with voice: AVSpeechSynthesisVoice) {", in: player)
+        let measure = try body(of: "private func measure(_ voice: AVSpeechSynthesisVoice) async throws -> Float {", in: player)
+        for spoken in [alert, warm] {
+            XCTAssertEqual(count("finish()", in: spoken), 2, "the empty buffer and the delegate")
+            XCTAssertTrue(spoken.contains("speakerEnd.onFinish = { finished in"))
+            XCTAssertTrue(spoken.contains("if finished === utterance { finish() }"), "only its own utterance ends it")
+        }
+        XCTAssertEqual(count("ended.set()", in: alert), 2, "the end and the watchdog, behind the one flag")
+        XCTAssertEqual(count("self.endSpeech(for: play)", in: alert), 2)
+        XCTAssertEqual(count("finish()", in: measure), 1, "the empty buffer; the delegate ends it by its utterance")
+        XCTAssertTrue(measure.contains("measuresInFlight.append((utterance, finish))"))
+        XCTAssertEqual(count("done.set()", in: measure), 2)
+        XCTAssertEqual(count("continuation.resume(", in: measure), 3)
+        XCTAssertEqual(count("measuresInFlight.removeAll { $0.utterance === utterance }", in: measure), 2,
+                       "ended or timed out, it is no longer waited on")
+        XCTAssertTrue(player.contains("self?.measuresInFlight.first { $0.utterance === finished }?.finish()"))
+        XCTAssertTrue(player.contains("made.delegate = speakerEnd"))
+        XCTAssertTrue(player.contains("made.delegate = calibratorEnd"))
+        XCTAssertEqual(count("AVSpeechSynthesizerDelegate", in: player), 1, "one kind of delegate for all three")
+    }
+
     // MARK: - The view
 
     func testTheWordRowAddsOnItsButtonAndOnReturnAndReturnThereDoesNotMakeTheSound() throws {
