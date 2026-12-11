@@ -251,6 +251,8 @@ public final class AlertPlayer {
     /// time and a line is capped at 240 characters, so even a cold start
     /// finishes well inside it.
     var speechStallTimeout: TimeInterval = 15
+    /// Counted, so a test can tell a line that was written a second time (see `startSpeech`).
+    private(set) var linesWrittenAgain = 0
     /// The alert whose speech last ended, so a test can wait for it.
     private(set) var lastSpeechEnded: Int?
     /// Called with every spoken alert's latency, for tests.
@@ -949,10 +951,16 @@ public final class AlertPlayer {
         setSpeechGain(gain)
         let occupant = occupySpeaker()
 
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
-        utterance.rate = rate
-        utterance.pitchMultiplier = pitchMultiplier
+        let line = {
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = voice
+            utterance.rate = rate
+            utterance.pitchMultiplier = pitchMultiplier
+            return utterance
+        }
+        // The utterance the line is being spoken as: the second, if it had
+        // to be written again.
+        var written = line()
         let converter = SpeechConverter()
         let started = DispatchTime.now().uptimeNanoseconds
         let firstBuffer = Flag()
@@ -975,34 +983,57 @@ public final class AlertPlayer {
             if scheduledAudio.set() { Self.speechLog.notice("spoken line produced no playable audio") }
             self.endSpeech(for: play)
         }
-        Self.speechEnd.wait(for: utterance, finish)
-        synthesizer.write(utterance) { [weak self] buffer in
-            Self.onMain {
-                guard let self, let pcm = buffer as? AVAudioPCMBuffer else { return }
-                if pcm.frameLength == 0 {
+        // A stop can land on the line written straight after it, not on the
+        // utterance it was meant for (macOS 27.3, measured 2026-12-11: 14 of
+        // 40 lines written at once after a stop of an utterance under about
+        // 20 ms old). Such a line gets one buffer of one frame and the
+        // delegate's word that it is over, and nothing more, so the alert
+        // would be silent. A line the delegate ends on under two buffers is
+        // therefore written again, once, while it is still the speaker's:
+        // written again it was whole 14 times of 14. A line that a newer
+        // alert cut off is no longer the speaker's and is left ended.
+        func say(_ utterance: AVSpeechUtterance, again: Bool) {
+            var buffers = 0
+            Self.speechEnd.wait(for: utterance) { [weak self] in
+                guard !again, buffers < 2, !ended.isSet, let self, self.speakerOccupant == occupant else {
                     finish()
                     return
                 }
-                // Once the part has ended — by the watchdog, the synthesizer
-                // having been told to stop — nothing more of it is heard,
-                // even while its alert's sound plays on.
-                guard !ended.isSet else { return }
-                if firstBuffer.set() {
-                    let seconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
-                    self.logSpeechLatency(seconds, calibrated: measured != nil)
-                }
-                if let converted = converter.convert(pcm), converted.frameLength > 0 {
-                    _ = scheduledAudio.set()
-                    self.scheduleSpeech(converted, for: play)
+                self.linesWrittenAgain += 1
+                Self.speechLog.notice("a spoken line was ended before it was spoken; it was written again")
+                written = line()
+                say(written, again: true)
+            }
+            synthesizer.write(utterance) { [weak self] buffer in
+                Self.onMain {
+                    guard let self, let pcm = buffer as? AVAudioPCMBuffer else { return }
+                    if pcm.frameLength == 0 {
+                        finish()
+                        return
+                    }
+                    buffers += 1
+                    // Once the part has ended — by the watchdog, the synthesizer
+                    // having been told to stop — nothing more of it is heard,
+                    // even while its alert's sound plays on.
+                    guard !ended.isSet else { return }
+                    if firstBuffer.set() {
+                        let seconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
+                        self.logSpeechLatency(seconds, calibrated: measured != nil)
+                    }
+                    if let converted = converter.convert(pcm), converted.frameLength > 0 {
+                        _ = scheduledAudio.set()
+                        self.scheduleSpeech(converted, for: play)
+                    }
                 }
             }
         }
+        say(written, again: false)
         // A synthesizer that stops calling back would otherwise leave the
         // alert unfinished — Test Sound and Test Speech refused, and the
         // engine running — until the next alert.
         DispatchQueue.main.asyncAfter(deadline: .now() + speechStallTimeout) { [weak self] in
             MainActor.assumeIsolated {
-                Self.speechEnd.forget(utterance)
+                Self.speechEnd.forget(written)
                 guard let self, ended.set() else { return }
                 Self.speechLog.notice("speech did not finish in time; its part of the alert was ended")
                 if self.speakerOccupant == occupant { self.stopSpeakerIfOccupied() }

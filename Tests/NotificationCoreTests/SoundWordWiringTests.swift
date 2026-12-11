@@ -146,17 +146,28 @@ final class SoundWordWiringTests: XCTestCase {
                              in: player)
         let warm = try body(of: "private func warmSpeaker(with voice: AVSpeechSynthesisVoice) {", in: player)
         let measure = try body(of: "private func measure(_ voice: AVSpeechSynthesisVoice) async throws -> Float {", in: player)
-        for spoken in [alert, warm, measure] {
+        for spoken in [warm, measure] {
             XCTAssertEqual(count("finish()", in: spoken), 1, "the empty buffer")
             XCTAssertEqual(count("Self.speechEnd.wait(for: utterance, finish)", in: spoken), 1, "and the delegate, for its own utterance")
         }
+        // An alert's line: the empty buffer ends it, and so does the delegate, unless the delegate ends it on under
+        // two buffers while it is still the speaker's. Then a stop landed on it, and it is written again, once.
+        let say = try body(of: "func say(_ utterance: AVSpeechUtterance, again: Bool) {", in: alert)
+        XCTAssertEqual(count("finish()", in: say), 2, "the empty buffer and the delegate")
+        XCTAssertTrue(say.contains("Self.speechEnd.wait(for: utterance) { [weak self] in"))
+        XCTAssertTrue(say.contains("guard !again, buffers < 2, !ended.isSet, let self, self.speakerOccupant == occupant else {"),
+                      "once only, and never a line a newer alert cut off")
+        XCTAssertEqual(count("say(written, again: true)", in: say), 1)
+        XCTAssertEqual(count("say(", in: alert), 3, "declared, begun, and written again")
+        XCTAssertTrue(alert.contains("say(written, again: false)"))
+        XCTAssertEqual(count("synthesizer.write(", in: alert), 1, "both through the one write")
+        XCTAssertTrue(alert.contains("Self.speechEnd.forget(written)"), "the watchdog gives up the one being spoken")
+        XCTAssertEqual(count("say(", in: try self.render()), 0, "a word is never written again: its synthesizer is not used after a stop")
         XCTAssertEqual(count("ended.set()", in: alert), 2, "the end and the watchdog, behind the one flag")
         XCTAssertEqual(count("self.endSpeech(for: play)", in: alert), 2)
         XCTAssertEqual(count("done.set()", in: measure), 2)
         XCTAssertEqual(count("continuation.resume(", in: measure), 3)
-        for givenUp in [alert, measure] {
-            XCTAssertEqual(count("Self.speechEnd.forget(utterance)", in: givenUp), 1, "given up, it is no longer waited on")
-        }
+        XCTAssertEqual(count("Self.speechEnd.forget(utterance)", in: measure), 1, "given up, it is no longer waited on")
         XCTAssertTrue(player.contains("let finish = waits.first { $0.utterance === utterance }?.finish"), "only its own utterance ends it")
         XCTAssertTrue(player.contains("AlertPlayer.onMain { self.end(utterance) }"))
         XCTAssertTrue(player.contains("AlertPlayer.onMain { self.forget(utterance) }"), "one that was cut off is not waited on")

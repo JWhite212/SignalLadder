@@ -211,6 +211,23 @@ final class SpeechSynthesisTests: XCTestCase {
         await waitUntil("the sound finished too") { !p.isPlayingAlert }
     }
 
+    // MARK: - A stop that lands on the next line
+
+    /// On macOS 27.3 a stop can land on the line written straight after it (measured 2026-12-11: about one in
+    /// three, when the stopped utterance was under 20 ms old), and that line was silent. A voice's warm-up is such
+    /// an utterance: it is written as the measurement ends, and the alert here cuts it off at once. Ten alerts, so
+    /// that a fault of one in three does not pass by luck; where no stop goes astray, no line is written again.
+    func testALineWrittenStraightAfterAStopIsStillHeard() async throws {
+        try installed(daniel)
+        for attempt in 1...10 {
+            let p = player()
+            try await p.prepareSpeech(voiceIdentifier: daniel)
+            let peak = try await spokenPeak(p, "Heard after a stop", voice: daniel)
+            XCTAssertEqual(dBFS(peak), -1, accuracy: 1.5, "alert \(attempt) of 10 was not heard whole")
+            XCTAssertLessThanOrEqual(p.linesWrittenAgain, 1, "a line is written again once at most")
+        }
+    }
+
     // MARK: - Test speech yields to alerts
 
     func testTestSpeechIsRefusedWhileAnAlertPlays() throws {
