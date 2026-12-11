@@ -36,6 +36,8 @@ struct AlertEditorView: View {
     /// The sound the user already has that an added file would replace, while
     /// they are being asked.
     @State private var soundToReplace: SoundToReplace?
+    /// The sheet that makes a sound, while it is open.
+    @State private var designer: PulseDesignerModel?
 
     /// Read & Speak (Spoken Content before macOS 26), where voices are added.
     private static let voiceSettings = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent")!
@@ -184,12 +186,19 @@ struct AlertEditorView: View {
         HStack(spacing: 10) {
             Button(model.isAddingSound ? EditorText.addingSound : EditorText.addSound) { chooseSound() }
                 .disabled(model.isAddingSound)
+            // Beside Add Sound…, and so only where there is a sound to choose, which is the rule's first alert, its
+            // repeat and its last step when each plays a sound.
+            Button(PulseDesignText.makeSoundButton) { makeSound() }
+                // An add that is under way names the alert's sound when it is done, as a make does, so one waits for
+                // the other.
+                .disabled(model.isAddingSound)
             // Off when the sound is not found: there is then nothing to open.
             Button(EditorText.editSound) { editSound(name) }
                 .disabled(!AlertEditing.canEditSound(named: name, among: model.availableSounds))
             Button(EditorText.showSoundsFolder) { testMessage = model.showSoundsFolder() }
                 .buttonStyle(.link)
         }
+        .sheet(item: $designer) { PulseDesignerView(model: $0) }
         .confirmationDialog(EditorText.replaceSoundQuestion(replaceName), isPresented: askingToReplace,
                             titleVisibility: .visible) {
             Button(EditorText.replaceSound, role: .destructive) {
@@ -237,6 +246,12 @@ struct AlertEditorView: View {
                 testMessage = refusal.description
             }
         }
+    }
+
+    /// Opens the sheet that makes a sound, with this alert's own gain, which a preview in it is played at. When a
+    /// sound is made the rule editor names it for this alert's step and for no other, as a change to the draft.
+    private func makeSound() {
+        designer = model.makeSoundDesigner(for: role, ruleGainDB: soundGain.wrappedValue)
     }
 
     /// Opens the sound this alert plays in the sound editor, with this alert's own gain. When a Save as New gives it

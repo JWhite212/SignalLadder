@@ -587,6 +587,7 @@ enum HeldFiles {
         "StatusPopoverView.swift",    // M7 plan, Stage 5
         "SoundEditorView.swift",      // Sound editor plan, Task 7
         "WaveformView.swift",         // Sound editor plan, Task 7
+        "PulseDesignerView.swift",    // Sound editor phase 2 plan, Task 5
     ]
 
     /// New controllers and coordinators, held strictly as the views are.
@@ -672,6 +673,7 @@ enum HeldFiles {
         ("SetupProgressStore.swift", []),   // Task 8
         ("SetupModel.swift", []),           // Task 8
         ("SoundEditorModel.swift", []),     // Sound editor plan, Task 7
+        ("PulseDesignerModel.swift", []),   // Sound editor phase 2 plan, Task 5
     ]
 
     /// Controllers and coordinators that exist today and show no words: what

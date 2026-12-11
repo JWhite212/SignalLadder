@@ -376,6 +376,28 @@ final class RuleEditorModel: ObservableObject {
         refreshSounds()
     }
 
+    // MARK: - Making a sound
+
+    /// The sheet that makes a sound, for the alert of the rule that is selected at the step `role`, which a make then
+    /// names (`soundMade`). Nil when no rule is selected. The sheet is held by the view that opens it.
+    func makeSoundDesigner(for role: AlertEditing.Role, ruleGainDB: Double) -> PulseDesignerModel? {
+        guard let id = selection else { return nil }
+        return PulseDesignerModel(role: role, ruleGainDB: ruleGainDB, library: store.sounds, player: store.player,
+                                  onMade: { [weak self] name in self?.soundMade(name, for: role, inRule: id) })
+    }
+
+    /// A sound has been made: the sounds are listed again and `onSoundAdded` is told, as it is for an added sound
+    /// that took no sound's place, so that the rules' warnings are worked out again and nothing the player holds is let
+    /// go. Then the alert of `role` in the rule the sheet was opened from names it as a change to the draft, which
+    /// `AlertEditing.naming(made:for:in:)` makes to that alert and to no other. A rule that has gone since is left.
+    func soundMade(_ name: String, for role: AlertEditing.Role, inRule id: Rule.ID) {
+        onSoundAdded?(false)
+        objectWillChange.send()
+        refreshSounds()
+        guard let index = rules.firstIndex(where: { $0.id == id }) else { return }
+        rules[index] = AlertEditing.naming(made: name, for: role, in: rules[index])
+    }
+
     /// Opens the user's sounds folder in the Finder, made first if it is not
     /// there. Returns why it could not, or nil when it opened.
     func showSoundsFolder() -> String? {

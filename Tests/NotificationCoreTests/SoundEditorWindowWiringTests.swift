@@ -145,10 +145,19 @@ final class SoundEditorWindowWiringTests: XCTestCase {
         }
     }
 
+    /// Changed on purpose, by sound editor phase 2's Ruling 8: the sheet that makes a sound plays its pattern before it is
+    /// made, through the same test path, since without a preview every try would be a sound in the user's folder, which the
+    /// app cannot remove. So two files of the app call `testBuffer`, one call each, and nothing else does.
     func testNothingElseInTheAppCallsTestBuffer() throws {
         var callers: [String] = []
-        for file in try AppSources.fileNames() where try code(file).contains("testBuffer(") { callers.append(file) }
-        XCTAssertEqual(callers, ["SoundEditorModel.swift"])
+        for file in try AppSources.fileNames() {
+            let calls = count("testBuffer(", in: try code(file))
+            if calls > 0 {
+                callers.append(file)
+                XCTAssertEqual(calls, 1, "\(file) calls it once")
+            }
+        }
+        XCTAssertEqual(callers, ["PulseDesignerModel.swift", "SoundEditorModel.swift"])
     }
 
     func testAPreviewThatDidNotPlayIsToldAnAlertIsSoundingOnlyWhenOneIsAndOtherwiseThatItCouldNotPlay() throws {

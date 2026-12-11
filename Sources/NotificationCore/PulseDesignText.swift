@@ -23,6 +23,19 @@ public enum PulseDesignText {
     public static let levelNote = "Every sound plays at the same level, so how urgent it is lies in the pattern: "
         + "a shorter gap, a higher pitch or more pulses, and not a louder sound."
 
+    /// The button beside Add Sound… in a rule's alert that opens the sheet.
+    public static let makeSoundButton = "Make a Sound…"
+
+    /// What a sound made in the sheet is called before the step's word and a number are put after it: "Pulse",
+    /// "Pulse repeat". It is a name every check on a name passes, which a test keeps.
+    public static let baseName = "Pulse"
+
+    /// Steps the pattern to a more urgent one, as the later steps of a ladder open on.
+    public static let moreUrgent = "More urgent"
+
+    /// The name field's label, which is the editor's own.
+    public static let nameLabel = SoundEditorText.nameLabel
+
     // MARK: - The controls
 
     public static let pitchLabel = "Pitch"
@@ -34,7 +47,7 @@ public enum PulseDesignText {
     /// What VoiceOver calls each control. The visible label is short because the value is beside it; these say
     /// what the control is for and in what it is measured.
     public static let pitchAccessibilityLabel = "Pitch of each pulse, in hertz"
-    public static let secondPitchAccessibilityLabel = "Pitch of every other pulse, in hertz. Off keeps one pitch throughout."
+    public static let secondPitchAccessibilityLabel = "Pitch of every other pulse, in hertz"
     public static let pulseLengthAccessibilityLabel = "How long each pulse lasts"
     public static let gapAccessibilityLabel = "How long the silence between two pulses lasts"
     public static let countAccessibilityLabel = "How many pulses there are"
@@ -163,6 +176,17 @@ public enum PulseDesignText {
 
     /// Said when Play is pressed while an alert is sounding. The editor's sentence, since it is the same refusal.
     public static let previewRefused = SoundEditorText.previewRefused
+
+    /// Said when Play was pressed and the preview could not be played for another reason, and when there is nothing
+    /// to hear in the pattern. The editor's sentences, since they are the same things said.
+    public static let previewFailed = SoundEditorText.previewFailed
+    public static let previewSilent = SoundEditorText.previewSilent
+
+    /// Said under the pattern while a preview plays and the Mac's sound is muted or at nothing: the rule editor's line.
+    public static let outputSilentNote = EditorText.outputSilentNote
+
+    /// What the checks say of the pattern, in the editor's words for each finding.
+    public static func sentence(for finding: SoundFinding) -> String { SoundEditorText.sentence(for: finding) }
 
     // MARK: - When a make fails
 

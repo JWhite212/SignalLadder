@@ -7,6 +7,11 @@ import XCTest
 /// worked out here from `PulseDesign.Limits` and not written out, and that each way a make can fail has a sentence of
 /// its own that never points to replacing a sound.
 final class PulseDesignTextTests: XCTestCase {
+    func testTheSecondPitchsLabelSpeaksOnlyOfWhatItsSliderCanDo() {
+        // The slider is drawn only while a second pitch is on, and the switch beside it is what turns it off.
+        XCTAssertFalse(PulseDesignText.secondPitchAccessibilityLabel.contains("Off"))
+    }
+
     private typealias Text = PulseDesignText
     private typealias Limits = PulseDesign.Limits
 
@@ -37,7 +42,10 @@ final class PulseDesignTextTests: XCTestCase {
                                Text.secondPitchAccessibilityLabel, Text.pulseLengthAccessibilityLabel,
                                Text.gapAccessibilityLabel, Text.countAccessibilityLabel, Text.secondPitchSwitchLabel,
                                Text.secondPitchOff, Text.play, Text.stop, Text.make, Text.making, Text.cancel,
-                               Text.previewRefused, Text.lowPitchAdvice, Text.highPitchAdvice]
+                               Text.previewRefused, Text.lowPitchAdvice, Text.highPitchAdvice, Text.makeSoundButton,
+                               Text.baseName, Text.moreUrgent, Text.nameLabel, Text.previewFailed, Text.previewSilent,
+                               Text.outputSilentNote]
+        words += SoundFinding.Kind.allCases.map { Text.sentence(for: SoundFinding(kind: $0, frames: 4800, fix: nil)) }
         words += [Text.pitchValue(880), Text.secondPitchValue(nil), Text.secondPitchValue(1250.4),
                   Text.pulseLengthValue(0.08), Text.pulseLengthValue(1.5), Text.gapValue(0), Text.gapValue(0.04),
                   Text.gapValue(2), Text.countValue(1), Text.countValue(12), Text.lengthLine(frames: 100_000),
@@ -73,6 +81,29 @@ final class PulseDesignTextTests: XCTestCase {
         XCTAssertEqual(Text.previewRefused, SoundEditorText.previewRefused)
         XCTAssertEqual(Text.lengthLine(frames: 115_200), SoundEditorText.lengthReadout(frames: 115_200))
         XCTAssertEqual([Text.title, Text.make], ["Make a Sound", "Make"])
+        XCTAssertEqual(Text.nameLabel, SoundEditorText.nameLabel)
+        XCTAssertEqual(Text.previewFailed, SoundEditorText.previewFailed)
+        XCTAssertEqual(Text.previewSilent, SoundEditorText.previewSilent)
+        XCTAssertEqual(Text.outputSilentNote, EditorText.outputSilentNote)
+        for kind in SoundFinding.Kind.allCases {
+            let finding = SoundFinding(kind: kind, frames: 4800, fix: nil)
+            XCTAssertEqual(Text.sentence(for: finding), SoundEditorText.sentence(for: finding), "\(kind)")
+        }
+    }
+
+    func testTheButtonThatOpensTheSheetSaysItAndIsNotAddSound() {
+        XCTAssertEqual(Text.makeSoundButton, "Make a Sound…")
+        XCTAssertNotEqual(Text.makeSoundButton, EditorText.addSound)
+        XCTAssertEqual(Text.moreUrgent, "More urgent")
+    }
+
+    func testTheBaseNameIsAFreeNameAndSoIsEveryNameMadeOfItForAStep() {
+        XCTAssertEqual(Text.baseName, "Pulse")
+        XCTAssertEqual(SoundSaveNaming.verdict(for: Text.baseName, ownSounds: [], macOSSounds: []), .free(Text.baseName))
+        for role in [AlertEditing.Role.first, .repeating, .final] {
+            let name = SoundSaveNaming.suggestedName(forMadeSound: Text.baseName, role: role, ownSounds: [], macOSSounds: [])
+            XCTAssertEqual(SoundSaveNaming.verdict(for: name, ownSounds: [], macOSSounds: []), .free(name), "\(role)")
+        }
     }
 
     // MARK: - Values
